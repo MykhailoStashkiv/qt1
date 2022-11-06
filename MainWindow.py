@@ -130,6 +130,9 @@ class Ui_MainWindow(object):
         spacerItem = QtWidgets.QSpacerItem(20, 40, QtWidgets.QSizePolicy.Minimum, QtWidgets.QSizePolicy.Expanding)
         self.verticalLayout_6.addItem(spacerItem)
         self.verticalLayout_2.addWidget(self.groupBox_6)
+        self.pushButton_3 = QtWidgets.QPushButton(self.groupBox_3)
+        self.pushButton_3.setObjectName("pushButton_3")
+        self.verticalLayout_2.addWidget(self.pushButton_3)
         self.gridLayout.addWidget(self.groupBox_3, 0, 1, 1, 1)
         MainWindow.setCentralWidget(self.centralwidget)
         self.menubar = QtWidgets.QMenuBar(MainWindow)
@@ -164,3 +167,4 @@ class Ui_MainWindow(object):
         self.pushButton_2.setText(_translate("MainWindow", "Вивести \n"
 "графік"))
         self.pushButton.setText(_translate("MainWindow", "TEST"))
+        self.pushButton_3.setText(_translate("MainWindow", "ТЕСТ"))
