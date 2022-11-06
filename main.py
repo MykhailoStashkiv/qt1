@@ -27,6 +27,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         revative_value_price = ['Open', 'Close', 'High', 'Low']
         for i in revative_value_price:
             self.comboBox_rv_price.addItem(i)
+            self.comboBox_top_line_price.addItem(i)
+            self.comboBox_bottom_line_price.addItem(i)
 
         valid_period = ['m', 'd', 'mo', 'y']
         for i in valid_period:
@@ -83,8 +85,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def show_log_text(self):
         print('Changes saved TEST')
         self.textBrowser_message.append('test')
-        print(self.company_name)
-        self.show_graf()
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
@@ -149,6 +149,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція пошуку відносних максимумів
 
     def relative_max_func(self, size):
+
         # size = self.spinBox_rv_num_candles.value()
         df = self.df
         price_choise_value = self.price_choise()
@@ -208,8 +209,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція додавання лінії на графік
 
     def add_line(self):
+        self.company_name = self.comboBox_favorite_company.currentText()
+        self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
+        self.get_interval = self.comboBox_interval.currentText()
         rmax = self.relative_max_func(self.spinBox_top_trend_line.value())
         rmin = self.relative_min_func(self.spinBox_bottom_trend_line.value())
+        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         df = self.df
         fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']])
 
