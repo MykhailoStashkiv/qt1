@@ -70,9 +70,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
-        # self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
 
     def show_graf(self):
+        self.company_name = self.comboBox_favorite_company.currentText()
+        self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
+        self.get_interval = self.comboBox_interval.currentText()
         df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']])
         fplt.show()
