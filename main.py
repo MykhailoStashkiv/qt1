@@ -1,0 +1,262 @@
+import sys
+from PyQt5.QtWidgets import QApplication, QMainWindow
+
+from config import Config
+
+from MainWindow import *
+import finplot as fplt
+import yfinance
+
+
+class MyWindow(QMainWindow, Ui_MainWindow):
+    def __init__(self, parent=None):
+        super(MyWindow, self).__init__(parent)
+        self.setupUi(self)
+        self.pushButton_2.clicked.connect(self.show_graf)
+        self.pushButton.clicked.connect(self.show_log_text)
+        self.pushButton_add_company.clicked.connect(self.add_to_list)
+        self.pushButton_del_company.clicked.connect(self.del_from_file)
+        self.pushButton_show_line.clicked.connect(self.add_line)
+        self.checkBox_relative_value.toggled.connect(self.relative_value_checkbox)
+        self.config = Config()
+
+        revative_value_trend = ['Maximum', 'Minimum']
+        for i in revative_value_trend:
+            self.comboBox_rv_trend.addItem(i)
+
+        revative_value_price = ['Open', 'Close', 'High', 'Low']
+        for i in revative_value_price:
+            self.comboBox_rv_price.addItem(i)
+
+        valid_period = ['m', 'd', 'mo', 'y']
+        for i in valid_period:
+            self.comboBox_period.addItem(i)
+
+        valid_interval = ['1m', '2m', '5m', '15m', '30m', '60m', '90m', '1h', '1d', '5d', '1wk', '1mo', '3mo']
+        for i in valid_interval:
+            self.comboBox_interval.addItem(i)
+
+        for i in self.config.favorite_company_list:
+            self.comboBox_favorite_company.addItem(i)
+
+        self.lineEdit_ticker_name.setText(self.config.favorite_company_name)
+        self.comboBox_favorite_company.setCurrentText(self.config.favorite_company_name)
+        self.spinBox_period.setValue(self.config.period_value)
+        self.comboBox_period.setCurrentText(self.config.interval_text)
+        self.comboBox_interval.setCurrentText(self.config.interval)
+        self.spinBox_rv_num_candles.setValue(self.config.rv_number_candles)
+        self.comboBox_rv_trend.setCurrentText(self.config.rv_trend)
+
+        def save_cfg():
+            self.config.favorite_company_name = self.lineEdit_ticker_name.text()
+            self.config.period_value = self.spinBox_period.value()
+            self.config.interval_text = self.comboBox_period.currentText()
+            self.config.interval = self.comboBox_interval.currentText()
+            self.config.rv_price_choise = self.comboBox_rv_price.currentText()
+            self.config.rv_number_candles = self.spinBox_rv_num_candles.value()
+            self.config.rv_trend = self.comboBox_rv_trend.currentText()
+            # self.checkBox_relative_value.setChecked(False)
+            self.config.update()
+
+        self.spinBox_period.valueChanged.connect(save_cfg)
+        self.comboBox_period.currentIndexChanged.connect(save_cfg)
+        self.comboBox_interval.currentTextChanged.connect(save_cfg)
+        self.comboBox_favorite_company.currentTextChanged.connect(save_cfg)
+        self.comboBox_rv_price.currentTextChanged.connect(save_cfg)
+        self.spinBox_rv_num_candles.valueChanged.connect(save_cfg)
+        self.comboBox_rv_trend.currentTextChanged.connect(save_cfg)
+
+        self.company_name = self.comboBox_favorite_company.currentText()
+        self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
+        self.get_interval = self.comboBox_interval.currentText()
+        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        # self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+
+    def show_graf(self):
+        df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']])
+        fplt.show()
+
+    def show_log_text(self):
+        print('Changes saved TEST')
+        self.textBrowser_message.append('test')
+        print(self.company_name)
+        self.show_graf()
+
+    def add_to_list(self):
+        tiker_name_input = self.lineEdit_ticker_name.text()
+        error_add = 'The item {} already exists'.format(tiker_name_input)
+        success_add = 'The item {} is added'.format(tiker_name_input)
+        if tiker_name_input in self.config.favorite_company_list:
+            self.textBrowser_message.append(error_add)
+        else:
+            self.textBrowser_message.append(success_add)
+            self.comboBox_favorite_company.addItem(tiker_name_input)
+            self.config.favorite_company_list.append(tiker_name_input)
+            self.config.update()
+
+    def del_from_file(self):
+        selected_items = self.comboBox_favorite_company.currentText()
+        error_del = 'List is empty'
+        success_del = 'The item {} is deleted'.format(selected_items)
+        index_item = self.comboBox_favorite_company.findText(self.comboBox_favorite_company.currentText())
+        if len(self.config.favorite_company_list) <= 0:
+            self.textBrowser_message.append(error_del)
+        else:
+            self.textBrowser_message.append(success_del)
+            self.comboBox_favorite_company.removeItem(index_item)
+            self.config.favorite_company_list.pop(index_item)
+            self.config.update()
+
+    def relative_value_checkbox(self):
+        # Number of candles(before and after the maximum)
+        rv_price_choise = self.comboBox_rv_price.currentText()
+        rv_number_candles = self.spinBox_rv_num_candles.value()
+        trend = self.comboBox_rv_trend.currentText()
+        # Price to calculate(Opening, closing, minimum, maximum)
+        tool_name = 'Revative {}'.format(trend)
+        on_tool = 'Tool {} ON, Candles: {}, Rrice: {} '.format(tool_name, rv_number_candles, rv_price_choise)
+        off_tool = 'Tool {} OFF'.format(tool_name)
+        if self.checkBox_relative_value.checkState():
+            self.textBrowser_message.append(on_tool)
+            if trend == 'Maximum':
+                self.relative_max_func(rv_number_candles)
+            else:
+                self.relative_min_func(rv_number_candles)
+        else:
+            self.textBrowser_message.append(off_tool)
+
+    # Tools
+
+    # Перевірка вибору ціни для обчислення (Open, High, Low, Close)
+
+    def price_choise(self):
+        price_choise_text = self.comboBox_rv_price.currentText()
+        price_choise_value = 0
+        if price_choise_text == 'Open':
+            price_choise_value = 0
+        elif price_choise_text == 'High':
+            price_choise_value = 1
+        elif price_choise_text == 'Low':
+            price_choise_value = 2
+        elif price_choise_text == 'Close':
+            price_choise_value = 3
+        return price_choise_value
+
+    # Функція пошуку відносних максимумів
+
+    def relative_max_func(self, size):
+        # size = self.spinBox_rv_num_candles.value()
+        df = self.df
+        price_choise_value = self.price_choise()
+
+        # Перевірка "Вибір ціни для обчислення"
+        def get_price_list():
+            max_list = list()
+            list_size = len(df.index)
+            for i_max in range(list_size):
+                max_list.append(df.values[i_max][price_choise_value])
+            return max_list
+        amax = []
+        data = get_price_list()
+        #  Функція для отримання відносних макс
+        for i in range(len(data)):
+            if size <= i < len(data) - size:
+                check_status = True
+                for step in range(1, size + 1):
+                    if data[i] <= data[i + step] or data[i] <= data[i - step]:
+                        check_status = False
+                        break
+                if check_status:
+                    amax.append((i, data[i]))
+        print(amax)
+        return amax
+
+    # Функція пошуку відносних мінімумів
+
+    def relative_min_func(self, size):
+        # size = self.spinBox_rv_num_candles.value()
+        df = self.df
+        price_choise_value = self.price_choise()
+        # Перевірка "Вибір ціни для обчислення"
+
+        def get_price_list():
+            max_list = list()
+            list_size = len(df.index)
+            for i_min in range(list_size):
+                max_list.append(df.values[i_min][price_choise_value])
+            return max_list
+
+        amin = []
+        data = get_price_list()
+        #  Функція для отримання відносних макс
+        for i in range(len(data)):
+            if size <= i < len(data) - size:
+                check_status = True
+                for step in range(1, size + 1):
+                    if data[i] >= data[i + step] or data[i] >= data[i - step]:
+                        check_status = False
+                        break
+                if check_status:
+                    amin.append((i, data[i]))
+        print(amin)
+        return amin
+
+    # Функція додавання лінії на графік
+
+    def add_line(self):
+        rmax = self.relative_max_func(self.spinBox_top_trend_line.value())
+        rmin = self.relative_min_func(self.spinBox_bottom_trend_line.value())
+        df = self.df
+        fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']])
+
+        def get_y_coord_max(a, b, x):
+            m = (a[1] - b[1]) / (a[0] - b[0])
+            y = m * (x - a[0]) + a[1]
+            return y
+
+        def get_y_coord_min(a, b, x):
+            m = (a[1] - b[1]) / (a[0] - b[0])
+            y = m * (x - a[0]) + a[1]
+            return y
+
+        def get_max_y_coord(values):
+            max_coords = (0, 0)
+            for value in values:
+                if value[1] > max_coords[1]:
+                    max_coords = value
+            return max_coords
+
+        def get_min_y_coord(values):
+            min_coords = (0, 0)
+            for value in values:
+                if value[1] > min_coords[1]:
+                    min_coords = value
+            return min_coords
+
+        # Побудова верхньої лінії
+        top_line_start = (rmax[0][0], rmax[0][1])
+        top_line_end = get_max_y_coord(rmax[1:])
+        x_top = len(df.values)
+        y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
+        top_new_line_end = (x_top, y_top)
+        # Побудова нижньої лінії
+        bottom_line_start = (rmin[0][0], rmin[0][1])
+        bottom_line_end = get_min_y_coord(rmin[1:])
+        x_bottom = len(df.values)
+        y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
+        bottom_new_line_end = (x_bottom, y_bottom)
+
+        top_line = fplt.add_line(top_line_start, top_new_line_end, color='#9900ff')
+        bottom_line = fplt.add_line(bottom_line_start, bottom_new_line_end, color='#9900ff')
+        fplt.show()
+
+# Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"
+
+
+if __name__ == '__main__':
+    app = QApplication(sys.argv)
+    myWin = MyWindow()
+    myWin.show()
+    sys.exit(app.exec_())
+
