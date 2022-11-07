@@ -11,6 +11,8 @@ class Config:
         self.rv_price_choise = ''
         self.rv_number_candles = 0
         self.rv_trend = ''
+        self.top_line_slider = 0
+        self.bottom_line_slider = 0
         self.load()
 
     def load(self):
@@ -24,6 +26,8 @@ class Config:
                 self.rv_price_choise = file.readline().strip()
                 self.rv_number_candles = int(file.readline())
                 self.rv_trend = file.readline().strip()
+                self.top_line_slider = int(file.readline().strip())
+                self.bottom_line_slider = int(file.readline().strip())
             except:
                 print('Error')
 
@@ -38,6 +42,8 @@ class Config:
         file.write(self.rv_price_choise + '\n')
         file.write(str(self.rv_number_candles) + '\n')
         file.write(self.rv_trend + '\n')
+        file.write(str(self.top_line_slider) + "\n")
+        file.write(str(self.bottom_line_slider) + "\n")
         file.close()
 
 

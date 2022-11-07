@@ -17,7 +17,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
         self.pushButton_show_line.clicked.connect(self.add_line)
-        self.checkBox_relative_value.toggled.connect(self.relative_value_checkbox)
+        self.horizontalSlider_top_line.valueChanged.connect(self.slider_value_set_text)
+        self.horizontalSlider_bottom_line.valueChanged.connect(self.slider_value_set_text)
+        self.horizontalSlider_rv_num_candles.valueChanged.connect(self.slider_value_set_text)
+        self.pushButton_relative_value.clicked.connect(self.relative_value_bottom)
         self.config = Config()
 
         revative_value_trend = ['Maximum', 'Minimum']
@@ -46,8 +49,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.spinBox_period.setValue(self.config.period_value)
         self.comboBox_period.setCurrentText(self.config.interval_text)
         self.comboBox_interval.setCurrentText(self.config.interval)
-        self.spinBox_rv_num_candles.setValue(self.config.rv_number_candles)
+        self.horizontalSlider_rv_num_candles.setValue(self.config.rv_number_candles)
         self.comboBox_rv_trend.setCurrentText(self.config.rv_trend)
+        self.horizontalSlider_top_line.setValue(self.config.top_line_slider)
+        self.horizontalSlider_bottom_line.setValue(self.config.bottom_line_slider)
 
         def save_cfg():
             self.config.favorite_company_name = self.lineEdit_ticker_name.text()
@@ -55,8 +60,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.config.interval_text = self.comboBox_period.currentText()
             self.config.interval = self.comboBox_interval.currentText()
             self.config.rv_price_choise = self.comboBox_rv_price.currentText()
-            self.config.rv_number_candles = self.spinBox_rv_num_candles.value()
+            self.config.rv_number_candles = self.horizontalSlider_rv_num_candles.value()
             self.config.rv_trend = self.comboBox_rv_trend.currentText()
+            self.config.top_line_slider = self.horizontalSlider_top_line.value()
+            self.config.bottom_line_slider = self.horizontalSlider_bottom_line.value()
             # self.checkBox_relative_value.setChecked(False)
             self.config.update()
 
@@ -65,8 +72,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.comboBox_interval.currentTextChanged.connect(save_cfg)
         self.comboBox_favorite_company.currentTextChanged.connect(save_cfg)
         self.comboBox_rv_price.currentTextChanged.connect(save_cfg)
-        self.spinBox_rv_num_candles.valueChanged.connect(save_cfg)
+        self.horizontalSlider_rv_num_candles.valueChanged.connect(save_cfg)
         self.comboBox_rv_trend.currentTextChanged.connect(save_cfg)
+        self.horizontalSlider_top_line.valueChanged.connect(save_cfg)
+        self.horizontalSlider_bottom_line.valueChanged.connect(save_cfg)
 
         self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
@@ -82,9 +91,28 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']])
         fplt.show()
 
+    def price_choise(self, price_choise_text):
+        if price_choise_text == 'Open':
+            price_choise_value = 0
+        elif price_choise_text == 'High':
+            price_choise_value = 1
+        elif price_choise_text == 'Low':
+            price_choise_value = 2
+        elif price_choise_text == 'Close':
+            price_choise_value = 3
+        return price_choise_value
+
     def show_log_text(self):
         print('Changes saved TEST')
         self.textBrowser_message.append('test')
+
+    def slider_value_set_text(self):
+        top = str(self.horizontalSlider_top_line.value())
+        bottom = str(self.horizontalSlider_bottom_line.value())
+        rv = str(self.horizontalSlider_rv_num_candles.value())
+        self.label_top_line.setText(top + ' Candles')
+        self.label_bottom_line.setText(bottom + ' Candles')
+        self.label_rv.setText(rv + " Candles")
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
@@ -111,48 +139,24 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.config.favorite_company_list.pop(index_item)
             self.config.update()
 
-    def relative_value_checkbox(self):
-        # Number of candles(before and after the maximum)
-        rv_price_choise = self.comboBox_rv_price.currentText()
-        rv_number_candles = self.spinBox_rv_num_candles.value()
+    def relative_value_bottom(self):
+        rv_price_choise = self.price_choise(self.comboBox_rv_price.currentText())
+        rv_number_candles = self.horizontalSlider_rv_num_candles.value()
         trend = self.comboBox_rv_trend.currentText()
-        # Price to calculate(Opening, closing, minimum, maximum)
         tool_name = 'Revative {}'.format(trend)
-        on_tool = 'Tool {} ON, Candles: {}, Rrice: {} '.format(tool_name, rv_number_candles, rv_price_choise)
-        off_tool = 'Tool {} OFF'.format(tool_name)
-        if self.checkBox_relative_value.checkState():
-            self.textBrowser_message.append(on_tool)
-            if trend == 'Maximum':
-                self.relative_max_func(rv_number_candles)
-            else:
-                self.relative_min_func(rv_number_candles)
+        self.textBrowser_message.append('Candles: {}, Rrice: {} '.format(tool_name, rv_number_candles, rv_price_choise))
+    #     Перевірка. Відносні Мінімум чи Максимум?
+        if trend == 'Maximum':
+            self.relative_max_func(rv_number_candles, rv_price_choise)
         else:
-            self.textBrowser_message.append(off_tool)
+            self.relative_min_func(rv_number_candles, rv_price_choise)
 
     # Tools
 
-    # Перевірка вибору ціни для обчислення (Open, High, Low, Close)
-
-    def price_choise(self):
-        price_choise_text = self.comboBox_rv_price.currentText()
-        price_choise_value = 0
-        if price_choise_text == 'Open':
-            price_choise_value = 0
-        elif price_choise_text == 'High':
-            price_choise_value = 1
-        elif price_choise_text == 'Low':
-            price_choise_value = 2
-        elif price_choise_text == 'Close':
-            price_choise_value = 3
-        return price_choise_value
-
     # Функція пошуку відносних максимумів
 
-    def relative_max_func(self, size):
-
-        # size = self.spinBox_rv_num_candles.value()
+    def relative_max_func(self, size, price_choise_value):
         df = self.df
-        price_choise_value = self.price_choise()
 
         # Перевірка "Вибір ціни для обчислення"
         def get_price_list():
@@ -178,11 +182,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     # Функція пошуку відносних мінімумів
 
-    def relative_min_func(self, size):
-        # size = self.spinBox_rv_num_candles.value()
+    def relative_min_func(self, size, price_choise_value):
         df = self.df
-        price_choise_value = self.price_choise()
-        # Перевірка "Вибір ціни для обчислення"
 
         def get_price_list():
             max_list = list()
@@ -209,11 +210,19 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція додавання лінії на графік
 
     def add_line(self):
+        # Вибір ціни для верхньої лінії
+        price_choise_text_top = self.comboBox_top_line_price.currentText()
+        price_choise_value_top = self.price_choise(price_choise_text_top)
+        # Вибір ціни для нижньої лінії
+        price_choise_text_bottom = self.comboBox_bottom_line_price.currentText()
+        price_choise_value_bottom = self.price_choise(price_choise_text_bottom)
+        # Зчитування введених данний
         self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
-        rmax = self.relative_max_func(self.spinBox_top_trend_line.value())
-        rmin = self.relative_min_func(self.spinBox_bottom_trend_line.value())
+        # Виклик функцій та передача аргументів з кількістю свічок, та ціною для обчислення
+        rmax = self.relative_max_func(self.horizontalSlider_top_line.value(), price_choise_value_top)
+        rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), price_choise_value_bottom)
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         df = self.df
         fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']])
