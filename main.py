@@ -8,7 +8,6 @@ import finplot as fplt
 import yfinance
 
 
-
 def price_choise(price_choise_text):
     global price_choise_value
     if price_choise_text == 'Open':
@@ -250,7 +249,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.volume_bull_color = fplt.volume_bear_color = '#333'
         fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
         fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']], ax=ax)
-        hover_label = fplt.add_legend('', ax=ax)
         axo = ax.overlay()
         fplt.volume_ocv(df[['Open', 'Close', 'Volume']], ax=axo)
         fplt.plot(df.Volume.ewm(span=24).mean(), ax=axo, color=1)
@@ -278,23 +276,28 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if value[1] > min_coords[1]:
                     min_coords = value
             return min_coords
+
         # Побудова верхньої лінії
-        top_line_start = (rmax[0][0], rmax[0][1])
-        top_line_end = get_max_y_coord(rmax[1:])
-        x_top = len(df.values)
-        y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
-        top_new_line_end = (x_top, y_top)
-        # Побудова нижньої лінії
-        bottom_line_start = (rmin[0][0], rmin[0][1])
-        bottom_line_end = get_min_y_coord(rmin[1:])
-        x_bottom = len(df.values)
-        y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
-        bottom_new_line_end = (x_bottom, y_bottom)
-        fplt.add_line(top_line_start, top_new_line_end)
-        fplt.add_line(bottom_line_start, bottom_new_line_end)
-        fplt.show()
+        try:
+            top_line_start = (rmax[0][0], rmax[0][1])
+            top_line_end = get_max_y_coord(rmax[1:])
+            x_top = len(df.values)
+            y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
+            top_new_line_end = (x_top, y_top)
+            # Побудова нижньої лінії
+            bottom_line_start = (rmin[0][0], rmin[0][1])
+            bottom_line_end = get_min_y_coord(rmin[1:])
+            x_bottom = len(df.values)
+            y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
+            bottom_new_line_end = (x_bottom, y_bottom)
+            fplt.add_line(top_line_start, top_new_line_end)
+            fplt.add_line(bottom_line_start, bottom_new_line_end)
+            fplt.show()
+        except:
+            self.textBrowser_message.append('Error! No data for building lines! Please change your settings')
 
 
+# Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"
 if __name__ == '__main__':
     app = QApplication(sys.argv)
     myWin = MyWindow()
