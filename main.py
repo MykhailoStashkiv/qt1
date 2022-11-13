@@ -1,19 +1,33 @@
 import sys
-from PyQt5.QtWidgets import QApplication, QMainWindow
+from PyQt5.QtWidgets import QApplication, QGridLayout, QMainWindow, QGraphicsView, QComboBox, QLabel
 
+import test
 from config import Config
-
 from MainWindow import *
 import finplot as fplt
 import yfinance
 
 
+
+def price_choise(price_choise_text):
+    global price_choise_value
+    if price_choise_text == 'Open':
+        price_choise_value = 0
+    elif price_choise_text == 'High':
+        price_choise_value = 1
+    elif price_choise_text == 'Low':
+        price_choise_value = 2
+    elif price_choise_text == 'Close':
+        price_choise_value = 3
+    return price_choise_value
+
+
 class MyWindow(QMainWindow, Ui_MainWindow):
-    def __init__(self, parent=None):
-        super(MyWindow, self).__init__(parent)
+    def __init__(self, *args, **kwargs):
+        super(MyWindow, self).__init__(*args, **kwargs)
         self.setupUi(self)
-        self.pushButton_2.clicked.connect(self.show_graf)
-        self.pushButton.clicked.connect(self.show_log_text)
+        self.pushButton_show_graph.clicked.connect(self.show_graf)
+        self.pushButton_test.clicked.connect(self.show_log_text)
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
         self.pushButton_show_line.clicked.connect(self.add_line)
@@ -88,19 +102,22 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
         df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
-        fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']])
+        ax, ax2 = fplt.create_plot(self.company_name, rows=2)
+        macd = df.Close.ewm(span=12).mean() - df.Close.ewm(span=26).mean()
+        signal = macd.ewm(span=9).mean()
+        df['macd_diff'] = macd - signal
+        fplt.volume_ocv(df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
+        fplt.plot(macd, ax=ax2, legend='MACD')
+        fplt.plot(signal, ax=ax2, legend='Signal')
+        fplt.candle_bull_color = fplt.candle_bear_color = '#000'
+        fplt.volume_bull_color = fplt.volume_bear_color = '#333'
+        fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
+        fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']], ax=ax)
+        hover_label = fplt.add_legend('', ax=ax)
+        axo = ax.overlay()
+        fplt.volume_ocv(df[['Open', 'Close', 'Volume']], ax=axo)
+        fplt.plot(df.Volume.ewm(span=24).mean(), ax=axo, color=1)
         fplt.show()
-
-    def price_choise(self, price_choise_text):
-        if price_choise_text == 'Open':
-            price_choise_value = 0
-        elif price_choise_text == 'High':
-            price_choise_value = 1
-        elif price_choise_text == 'Low':
-            price_choise_value = 2
-        elif price_choise_text == 'Close':
-            price_choise_value = 3
-        return price_choise_value
 
     def show_log_text(self):
         print('Changes saved TEST')
@@ -140,7 +157,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.config.update()
 
     def relative_value_bottom(self):
-        rv_price_choise = self.price_choise(self.comboBox_rv_price.currentText())
+        rv_price_choise = price_choise(self.comboBox_rv_price.currentText())
         rv_number_candles = self.horizontalSlider_rv_num_candles.value()
         trend = self.comboBox_rv_trend.currentText()
         tool_name = 'Revative {}'.format(trend)
@@ -151,14 +168,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         else:
             self.relative_min_func(rv_number_candles, rv_price_choise)
 
-    # Tools
-
-    # Функція пошуку відносних максимумів
-
     def relative_max_func(self, size, price_choise_value):
+        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         df = self.df
 
-        # Перевірка "Вибір ціни для обчислення"
         def get_price_list():
             max_list = list()
             list_size = len(df.index)
@@ -183,6 +196,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція пошуку відносних мінімумів
 
     def relative_min_func(self, size, price_choise_value):
+        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         df = self.df
 
         def get_price_list():
@@ -212,10 +226,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def add_line(self):
         # Вибір ціни для верхньої лінії
         price_choise_text_top = self.comboBox_top_line_price.currentText()
-        price_choise_value_top = self.price_choise(price_choise_text_top)
+        price_choise_value_top = price_choise(price_choise_text_top)
         # Вибір ціни для нижньої лінії
         price_choise_text_bottom = self.comboBox_bottom_line_price.currentText()
-        price_choise_value_bottom = self.price_choise(price_choise_text_bottom)
+        price_choise_value_bottom = price_choise(price_choise_text_bottom)
         # Зчитування введених данний
         self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
@@ -225,7 +239,21 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), price_choise_value_bottom)
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         df = self.df
-        fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']])
+        ax, ax2 = fplt.create_plot(self.company_name, rows=2)
+        macd = df.Close.ewm(span=12).mean() - df.Close.ewm(span=26).mean()
+        signal = macd.ewm(span=9).mean()
+        df['macd_diff'] = macd - signal
+        fplt.volume_ocv(df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
+        fplt.plot(macd, ax=ax2, legend='MACD')
+        fplt.plot(signal, ax=ax2, legend='Signal')
+        fplt.candle_bull_color = fplt.candle_bear_color = '#000'
+        fplt.volume_bull_color = fplt.volume_bear_color = '#333'
+        fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
+        fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']], ax=ax)
+        hover_label = fplt.add_legend('', ax=ax)
+        axo = ax.overlay()
+        fplt.volume_ocv(df[['Open', 'Close', 'Volume']], ax=axo)
+        fplt.plot(df.Volume.ewm(span=24).mean(), ax=axo, color=1)
 
         def get_y_coord_max(a, b, x):
             m = (a[1] - b[1]) / (a[0] - b[0])
@@ -250,7 +278,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if value[1] > min_coords[1]:
                     min_coords = value
             return min_coords
-
         # Побудова верхньої лінії
         top_line_start = (rmax[0][0], rmax[0][1])
         top_line_end = get_max_y_coord(rmax[1:])
@@ -263,12 +290,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         x_bottom = len(df.values)
         y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
         bottom_new_line_end = (x_bottom, y_bottom)
-
-        top_line = fplt.add_line(top_line_start, top_new_line_end, color='#9900ff')
-        bottom_line = fplt.add_line(bottom_line_start, bottom_new_line_end, color='#9900ff')
+        fplt.add_line(top_line_start, top_new_line_end)
+        fplt.add_line(bottom_line_start, bottom_new_line_end)
         fplt.show()
-
-# Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"
 
 
 if __name__ == '__main__':
@@ -276,4 +300,3 @@ if __name__ == '__main__':
     myWin = MyWindow()
     myWin.show()
     sys.exit(app.exec_())
-
