@@ -34,6 +34,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.horizontalSlider_bottom_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_rv_num_candles.valueChanged.connect(self.slider_value_set_text)
         self.pushButton_relative_value.clicked.connect(self.relative_value_bottom)
+        self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.config = Config()
 
         revative_value_trend = ['Maximum', 'Minimum']
@@ -100,10 +101,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
+        one_ema = self.spinBox_macd_12ema.value()
+        two_ema = self.spinBox_macd_26ema.value()
+        signal_line = self.spinBox_sigan_line.value()
         df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         ax, ax2 = fplt.create_plot(self.company_name, rows=2)
-        macd = df.Close.ewm(span=12).mean() - df.Close.ewm(span=26).mean()
-        signal = macd.ewm(span=9).mean()
+        macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
+        signal = macd.ewm(span=signal_line).mean()
         df['macd_diff'] = macd - signal
         fplt.volume_ocv(df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
         fplt.plot(macd, ax=ax2, legend='MACD')
@@ -223,6 +227,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція додавання лінії на графік
 
     def add_line(self):
+        one_ema = self.spinBox_macd_12ema.value()
+        two_ema = self.spinBox_macd_26ema.value()
+        signal_line = self.spinBox_sigan_line.value()
         # Вибір ціни для верхньої лінії
         price_choise_text_top = self.comboBox_top_line_price.currentText()
         price_choise_value_top = price_choise(price_choise_text_top)
@@ -239,8 +246,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         df = self.df
         ax, ax2 = fplt.create_plot(self.company_name, rows=2)
-        macd = df.Close.ewm(span=12).mean() - df.Close.ewm(span=26).mean()
-        signal = macd.ewm(span=9).mean()
+        macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
+        signal = macd.ewm(span=signal_line).mean()
         df['macd_diff'] = macd - signal
         fplt.volume_ocv(df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
         fplt.plot(macd, ax=ax2, legend='MACD')
@@ -295,6 +302,32 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             fplt.show()
         except:
             self.textBrowser_message.append('Error! No data for building lines! Please change your settings')
+
+    def check_macd(self):
+        self.company_name = self.comboBox_favorite_company.currentText()
+        self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
+        self.get_interval = self.comboBox_interval.currentText()
+        one_ema = self.spinBox_macd_12ema.value()
+        two_ema = self.spinBox_macd_26ema.value()
+        signal_line = self.spinBox_sigan_line.value()
+        df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        ax, ax2 = fplt.create_plot(self.company_name, rows=2)
+        macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
+        signal = macd.ewm(span=signal_line).mean()
+        df['macd_diff'] = macd - signal
+        max_list = list()
+        list_size = len(df['macd_diff'].index)
+        for i in range(list_size):
+            max_list.append((i, df['macd_diff'].values[i]))
+        print(max_list)
+
+    def standrt_setting(self):
+        self.spinBox_macd_12ema.setValue(12)
+        self.spinBox_macd_26ema.setValue(26)
+        self.spinBox_sigan_line.setValue(9)
+        self.comboBox_interval.setCurrentText('1d')
+        self.spinBox_period.setValue(1)
+        self.comboBox_period.setCurrentText('y')
 
 
 # Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"

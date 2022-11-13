@@ -231,6 +231,87 @@
            </widget>
           </item>
           <item>
+           <widget class="QGroupBox" name="groupBox_10">
+            <property name="title">
+             <string>MACD</string>
+            </property>
+            <layout class="QHBoxLayout" name="horizontalLayout_3">
+             <item>
+              <widget class="QSplitter" name="splitter">
+               <property name="orientation">
+                <enum>Qt::Vertical</enum>
+               </property>
+               <widget class="QLabel" name="label">
+                <property name="text">
+                 <string>Signal Line </string>
+                </property>
+               </widget>
+               <widget class="QSpinBox" name="spinBox_sigan_line"/>
+              </widget>
+             </item>
+             <item>
+              <widget class="QSplitter" name="splitter_2">
+               <property name="orientation">
+                <enum>Qt::Vertical</enum>
+               </property>
+               <widget class="QLabel" name="label_2">
+                <property name="text">
+                 <string>1 EMA </string>
+                </property>
+               </widget>
+               <widget class="QSpinBox" name="spinBox_macd_12ema"/>
+              </widget>
+             </item>
+             <item>
+              <widget class="QSplitter" name="splitter_3">
+               <property name="orientation">
+                <enum>Qt::Vertical</enum>
+               </property>
+               <widget class="QLabel" name="label_3">
+                <property name="text">
+                 <string>2 EMA</string>
+                </property>
+               </widget>
+               <widget class="QSpinBox" name="spinBox_macd_26ema"/>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+          <item>
+           <spacer name="verticalSpacer_3">
+            <property name="orientation">
+             <enum>Qt::Vertical</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>20</width>
+              <height>40</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QPushButton" name="pushButton_macd_standart_setting">
+            <property name="text">
+             <string>Standart setting</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="verticalSpacer">
+            <property name="orientation">
+             <enum>Qt::Vertical</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>20</width>
+              <height>40</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
            <widget class="QGroupBox" name="groupBox_9">
             <property name="title">
              <string>Main Buttoms</string>
@@ -253,9 +334,6 @@
              </item>
             </layout>
            </widget>
-          </item>
-          <item>
-           <widget class="QWidget" name="graphwidget" native="true"/>
           </item>
          </layout>
         </widget>
