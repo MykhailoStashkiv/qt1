@@ -24,16 +24,18 @@ def price_choise(price_choise_text):
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
+        self.proof = None
         self.price_choise_value_bottom = None
         self.price_choise_text_bottom = None
         self.price_choise_value_top = None
         self.price_choise_text_top = None
         self.rv_number_candles = None
         self.rv_price_choise = None
-        self.trend_line_use = True
+        self.top_trend_line_use = True
+        self.bottom_trend_line_use = True
         self.setupUi(self)
         self.pushButton_show_graph.clicked.connect(self.add_line)
-        self.pushButton_test.clicked.connect(self.show_log_text)
+        self.pushButton_test.clicked.connect(self.check_macd)
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
         self.horizontalSlider_top_line.valueChanged.connect(self.slider_value_set_text)
@@ -41,7 +43,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.horizontalSlider_rv_num_candles.valueChanged.connect(self.slider_value_set_text)
         self.pushButton_relative_value.clicked.connect(self.relative_value_bottom)
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
-        self.checkBox_trend_line.stateChanged.connect(self.check_line_use)
+        self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
+        self.checkBox_botto_trend_line.stateChanged.connect(self.if_use_bottom_line)
         self.config = Config()
 
         revative_value_trend = ['Maximum', 'Minimum']
@@ -120,6 +123,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # Вибір ціни для нижньої лінії
         self.price_choise_text_bottom = self.comboBox_bottom_line_price.currentText()
         self.price_choise_value_bottom = price_choise(self.price_choise_text_bottom)
+        self.proof = self.horizontalSlider_macd.value()
+
 
     def rmax(self):
         return self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
@@ -219,7 +224,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         break
                 if check_status:
                     amax.append((i, data[i]))
-        print(amax)
         return amax
 
     # Функція пошуку відносних мінімумів
@@ -247,16 +251,32 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         break
                 if check_status:
                     amin.append((i, data[i]))
-        print(amin)
         return amin
 
-    def check_line_use(self):
-        if self.checkBox_trend_line.isChecked():
-            self.trend_line_use = True
-            self.textBrowser_message.append('Trend linesa are use')
+    def if_use_top_line(self):
+        if self.checkBox_top_trend_line.isChecked():
+            self.top_trend_line_use = True
+            print('Top True')
+            self.horizontalSlider_top_line.setEnabled(True)
+            self.comboBox_top_line_price.setEnabled(True)
         else:
-            self.trend_line_use = False
-            self.textBrowser_message.append('Trend lines are not used')
+            self.top_trend_line_use = False
+            print('Top False')
+            self.horizontalSlider_top_line.setEnabled(False)
+            self.comboBox_top_line_price.setEnabled(False)
+
+    def if_use_bottom_line(self):
+        if self.checkBox_botto_trend_line.isChecked():
+            self.bottom_trend_line_use = True
+            print('Bottom True')
+            self.horizontalSlider_bottom_line.setEnabled(True)
+            self.comboBox_bottom_line_price.setEnabled(True)
+
+        else:
+            self.bottom_trend_line_use = False
+            print('Bottom False')
+            self.horizontalSlider_bottom_line.setEnabled(False)
+            self.comboBox_bottom_line_price.setEnabled(False)
 
     # Функція додавання лінії на графік
     def add_line(self):
@@ -283,13 +303,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.volume_ocv(df[['Open', 'Close', 'Volume']], ax=axo)
         fplt.plot(df.Volume.ewm(span=24).mean(), ax=axo, color=1)
 
-        if self.trend_line_use:
+        # if self.trend_line_use:
+        if self.top_trend_line_use:
             def get_y_coord_max(a, b, x):
-                m = (a[1] - b[1]) / (a[0] - b[0])
-                y = m * (x - a[0]) + a[1]
-                return y
-
-            def get_y_coord_min(a, b, x):
                 m = (a[1] - b[1]) / (a[0] - b[0])
                 y = m * (x - a[0]) + a[1]
                 return y
@@ -301,6 +317,19 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         max_coords = value
                 return max_coords
 
+            top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
+            top_line_end = get_max_y_coord(self.rmax()[1:])
+            x_top = len(df.values)
+            y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
+            top_new_line_end = (x_top, y_top)
+            fplt.add_line(top_line_start, top_new_line_end)
+
+        if self.bottom_trend_line_use:
+            def get_y_coord_min(a, b, x):
+                m = (a[1] - b[1]) / (a[0] - b[0])
+                y = m * (x - a[0]) + a[1]
+                return y
+
             def get_min_y_coord(values):
                 min_coords = (0, 0)
                 for value in values:
@@ -309,25 +338,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 return min_coords
 
             # Побудова верхньої лінії
-            try:
-                top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
-                top_line_end = get_max_y_coord(self.rmax()[1:])
-                x_top = len(df.values)
-                y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
-                top_new_line_end = (x_top, y_top)
-                # Побудова нижньої лінії
-                bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
-                bottom_line_end = get_min_y_coord(self.rmin()[1:])
-                x_bottom = len(df.values)
-                y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
-                bottom_new_line_end = (x_bottom, y_bottom)
-                fplt.add_line(top_line_start, top_new_line_end)
-                fplt.add_line(bottom_line_start, bottom_new_line_end)
-                fplt.show()
-            except:
-                self.textBrowser_message.append('Error! No data for building lines! Please change your settings')
-        else:
-            fplt.show()
+            # Побудова нижньої лінії
+            bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
+            bottom_line_end = get_min_y_coord(self.rmin()[1:])
+            x_bottom = len(df.values)
+            y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
+            bottom_new_line_end = (x_bottom, y_bottom)
+            fplt.add_line(bottom_line_start, bottom_new_line_end)
+        fplt.show()
 
     def check_macd(self):
         self.get_input_setting()
@@ -339,11 +357,29 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
         df['macd_diff'] = macd - signal
+        signal_list_demo = []
         macd_list = list()
+        macd_value = []
+        signal_macd_list = []
         list_size = len(df['macd_diff'].index)
+        # Отримання значень MACD
         for i in range(list_size):
             macd_list.append((i, df['macd_diff'].values[i]))
-        print(macd_list)
+        for i in macd_list:
+            macd_value.append(i[1])
+        print(macd_value)
+        # Отримання списку зі сигналами
+        for i in range(len(macd_value[:-1])):
+            if macd_value[i] > 0:
+                if macd_value[i + 1] < 0:
+                    signal_list_demo.append(macd_list[i][1])
+        # Видалення дублікатів зі списку
+        for i in signal_list_demo:
+            if i not in signal_macd_list:
+                signal_macd_list.append(i)
+
+        print(signal_macd_list)
+        print(len(signal_macd_list))
 
     def standrt_setting(self):
         self.spinBox_macd_12ema.setValue(12)
