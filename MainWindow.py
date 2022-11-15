@@ -171,6 +171,9 @@ class Ui_MainWindow(object):
         self.spinBox_macd_26ema.setObjectName("spinBox_macd_26ema")
         self.horizontalLayout_3.addWidget(self.splitter_3)
         self.verticalLayout_6.addWidget(self.groupBox_10)
+        self.checkBox_trend_line = QtWidgets.QCheckBox(self.groupBox_6)
+        self.checkBox_trend_line.setObjectName("checkBox_trend_line")
+        self.verticalLayout_6.addWidget(self.checkBox_trend_line)
         spacerItem1 = QtWidgets.QSpacerItem(20, 40, QtWidgets.QSizePolicy.Minimum, QtWidgets.QSizePolicy.Expanding)
         self.verticalLayout_6.addItem(spacerItem1)
         self.pushButton_macd_standart_setting = QtWidgets.QPushButton(self.groupBox_6)
@@ -225,6 +228,7 @@ class Ui_MainWindow(object):
         self.label.setText(_translate("MainWindow", "Signal Line "))
         self.label_2.setText(_translate("MainWindow", "1 EMA "))
         self.label_3.setText(_translate("MainWindow", "2 EMA"))
+        self.checkBox_trend_line.setText(_translate("MainWindow", "Trend line"))
         self.pushButton_macd_standart_setting.setText(_translate("MainWindow", "Default"))
         self.groupBox_9.setTitle(_translate("MainWindow", "Main Buttoms"))
         self.pushButton_show_graph.setText(_translate("MainWindow", "Вивести \n"

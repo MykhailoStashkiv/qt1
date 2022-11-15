@@ -30,6 +30,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.price_choise_text_top = None
         self.rv_number_candles = None
         self.rv_price_choise = None
+        self.trend_line_use = True
         self.setupUi(self)
         self.pushButton_show_graph.clicked.connect(self.add_line)
         self.pushButton_test.clicked.connect(self.show_log_text)
@@ -40,6 +41,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.horizontalSlider_rv_num_candles.valueChanged.connect(self.slider_value_set_text)
         self.pushButton_relative_value.clicked.connect(self.relative_value_bottom)
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
+        self.checkBox_trend_line.stateChanged.connect(self.check_line_use)
         self.config = Config()
 
         revative_value_trend = ['Maximum', 'Minimum']
@@ -248,6 +250,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         print(amin)
         return amin
 
+    def check_line_use(self):
+        if self.checkBox_trend_line.isChecked():
+            self.trend_line_use = True
+            self.textBrowser_message.append('Trend linesa are use')
+        else:
+            self.trend_line_use = False
+            self.textBrowser_message.append('Trend lines are not used')
+
     # Функція додавання лінії на графік
     def add_line(self):
         self.get_input_setting()
@@ -273,48 +283,51 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.volume_ocv(df[['Open', 'Close', 'Volume']], ax=axo)
         fplt.plot(df.Volume.ewm(span=24).mean(), ax=axo, color=1)
 
-        def get_y_coord_max(a, b, x):
-            m = (a[1] - b[1]) / (a[0] - b[0])
-            y = m * (x - a[0]) + a[1]
-            return y
+        if self.trend_line_use:
+            def get_y_coord_max(a, b, x):
+                m = (a[1] - b[1]) / (a[0] - b[0])
+                y = m * (x - a[0]) + a[1]
+                return y
 
-        def get_y_coord_min(a, b, x):
-            m = (a[1] - b[1]) / (a[0] - b[0])
-            y = m * (x - a[0]) + a[1]
-            return y
+            def get_y_coord_min(a, b, x):
+                m = (a[1] - b[1]) / (a[0] - b[0])
+                y = m * (x - a[0]) + a[1]
+                return y
 
-        def get_max_y_coord(values):
-            max_coords = (0, 0)
-            for value in values:
-                if value[1] > max_coords[1]:
-                    max_coords = value
-            return max_coords
+            def get_max_y_coord(values):
+                max_coords = (0, 0)
+                for value in values:
+                    if value[1] > max_coords[1]:
+                        max_coords = value
+                return max_coords
 
-        def get_min_y_coord(values):
-            min_coords = (0, 0)
-            for value in values:
-                if value[1] > min_coords[1]:
-                    min_coords = value
-            return min_coords
+            def get_min_y_coord(values):
+                min_coords = (0, 0)
+                for value in values:
+                    if value[1] > min_coords[1]:
+                        min_coords = value
+                return min_coords
 
-        # Побудова верхньої лінії
-        try:
-            top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
-            top_line_end = get_max_y_coord(self.rmax()[1:])
-            x_top = len(df.values)
-            y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
-            top_new_line_end = (x_top, y_top)
-            # Побудова нижньої лінії
-            bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
-            bottom_line_end = get_min_y_coord(self.rmin()[1:])
-            x_bottom = len(df.values)
-            y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
-            bottom_new_line_end = (x_bottom, y_bottom)
-            fplt.add_line(top_line_start, top_new_line_end)
-            fplt.add_line(bottom_line_start, bottom_new_line_end)
+            # Побудова верхньої лінії
+            try:
+                top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
+                top_line_end = get_max_y_coord(self.rmax()[1:])
+                x_top = len(df.values)
+                y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
+                top_new_line_end = (x_top, y_top)
+                # Побудова нижньої лінії
+                bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
+                bottom_line_end = get_min_y_coord(self.rmin()[1:])
+                x_bottom = len(df.values)
+                y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
+                bottom_new_line_end = (x_bottom, y_bottom)
+                fplt.add_line(top_line_start, top_new_line_end)
+                fplt.add_line(bottom_line_start, bottom_new_line_end)
+                fplt.show()
+            except:
+                self.textBrowser_message.append('Error! No data for building lines! Please change your settings')
+        else:
             fplt.show()
-        except:
-            self.textBrowser_message.append('Error! No data for building lines! Please change your settings')
 
     def check_macd(self):
         self.get_input_setting()
