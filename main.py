@@ -97,30 +97,48 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         # self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
 
-    def show_graf(self):
+    #    Змінні
+    def get_input_setting(self):
+
         self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
+        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        self.rv_price_choise = price_choise(self.comboBox_rv_price.currentText())
+        self.rv_number_candles = self.horizontalSlider_rv_num_candles.value()
+
+        # Вибір ціни для верхньої лінії
+        self.price_choise_text_top = self.comboBox_top_line_price.currentText()
+        self.price_choise_value_top = price_choise(self.price_choise_text_top)
+        # Вибір ціни для нижньої лінії
+        self.price_choise_text_bottom = self.comboBox_bottom_line_price.currentText()
+        self.price_choise_value_bottom = price_choise(self.price_choise_text_bottom)
+
+    def show_graph_easy(self):
+        self.get_input_setting()
         one_ema = self.spinBox_macd_12ema.value()
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
-        df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         ax, ax2 = fplt.create_plot(self.company_name, rows=2)
-        macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
+        macd = self.df.Close.ewm(span=one_ema).mean() - self.df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
-        df['macd_diff'] = macd - signal
-        fplt.volume_ocv(df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
+        self.df['macd_diff'] = macd - signal
+        fplt.volume_ocv(self.df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
         fplt.plot(macd, ax=ax2, legend='MACD')
         fplt.plot(signal, ax=ax2, legend='Signal')
         fplt.candle_bull_color = fplt.candle_bear_color = '#000'
         fplt.volume_bull_color = fplt.volume_bear_color = '#333'
         fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
-        fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']], ax=ax)
+        fplt.candlestick_ochl(self.df[['Open', 'Close', 'High', 'Low']], ax=ax)
         hover_label = fplt.add_legend('', ax=ax)
         axo = ax.overlay()
-        fplt.volume_ocv(df[['Open', 'Close', 'Volume']], ax=axo)
-        fplt.plot(df.Volume.ewm(span=24).mean(), ax=axo, color=1)
+        fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
+        fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
         fplt.show()
+
+    def show_graf(self):
+        self.get_input_setting()
+        self.show_graph_easy()
 
     def show_log_text(self):
         print('Changes saved TEST')
@@ -160,19 +178,17 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.config.update()
 
     def relative_value_bottom(self):
-        rv_price_choise = price_choise(self.comboBox_rv_price.currentText())
-        rv_number_candles = self.horizontalSlider_rv_num_candles.value()
+        self.get_input_setting()
         trend = self.comboBox_rv_trend.currentText()
         tool_name = 'Revative {}'.format(trend)
-        self.textBrowser_message.append('Candles: {}, Rrice: {} '.format(tool_name, rv_number_candles, rv_price_choise))
+        self.textBrowser_message.append('Candles: {}, Rrice: {} '.format(tool_name, self.rv_number_candles, self.rv_price_choise))
     #     Перевірка. Відносні Мінімум чи Максимум?
         if trend == 'Maximum':
-            self.relative_max_func(rv_number_candles, rv_price_choise)
+            self.relative_max_func(self.rv_number_candles, self.rv_price_choise)
         else:
-            self.relative_min_func(rv_number_candles, rv_price_choise)
+            self.relative_min_func(self.rv_number_candles, self.rv_price_choise)
 
     def relative_max_func(self, size, price_choise_value):
-        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         df = self.df
 
         def get_price_list():
@@ -199,7 +215,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція пошуку відносних мінімумів
 
     def relative_min_func(self, size, price_choise_value):
-        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        self.get_input_setting()
         df = self.df
 
         def get_price_list():
@@ -227,23 +243,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція додавання лінії на графік
 
     def add_line(self):
+        self.get_input_setting()
         one_ema = self.spinBox_macd_12ema.value()
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
-        # Вибір ціни для верхньої лінії
-        price_choise_text_top = self.comboBox_top_line_price.currentText()
-        price_choise_value_top = price_choise(price_choise_text_top)
-        # Вибір ціни для нижньої лінії
-        price_choise_text_bottom = self.comboBox_bottom_line_price.currentText()
-        price_choise_value_bottom = price_choise(price_choise_text_bottom)
-        # Зчитування введених данний
-        self.company_name = self.comboBox_favorite_company.currentText()
-        self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
-        self.get_interval = self.comboBox_interval.currentText()
-        # Виклик функцій та передача аргументів з кількістю свічок, та ціною для обчислення
-        rmax = self.relative_max_func(self.horizontalSlider_top_line.value(), price_choise_value_top)
-        rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), price_choise_value_bottom)
-        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+
+        rmax = self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
+        rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
         df = self.df
         ax, ax2 = fplt.create_plot(self.company_name, rows=2)
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
@@ -304,9 +310,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.textBrowser_message.append('Error! No data for building lines! Please change your settings')
 
     def check_macd(self):
-        self.company_name = self.comboBox_favorite_company.currentText()
-        self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
-        self.get_interval = self.comboBox_interval.currentText()
+        self.get_input_setting()
         one_ema = self.spinBox_macd_12ema.value()
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
