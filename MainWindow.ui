@@ -151,15 +151,7 @@
           </widget>
          </item>
          <item>
-          <layout class="QHBoxLayout" name="horizontalLayout_2">
-           <item>
-            <widget class="QPushButton" name="pushButton_show_line">
-             <property name="text">
-              <string>Show trend line</string>
-             </property>
-            </widget>
-           </item>
-          </layout>
+          <layout class="QHBoxLayout" name="horizontalLayout_2"/>
          </item>
         </layout>
        </widget>
@@ -246,7 +238,11 @@
                  <string>Signal Line </string>
                 </property>
                </widget>
-               <widget class="QSpinBox" name="spinBox_sigan_line"/>
+               <widget class="QSpinBox" name="spinBox_sigan_line">
+                <property name="value">
+                 <number>9</number>
+                </property>
+               </widget>
               </widget>
              </item>
              <item>
@@ -259,7 +255,11 @@
                  <string>1 EMA </string>
                 </property>
                </widget>
-               <widget class="QSpinBox" name="spinBox_macd_12ema"/>
+               <widget class="QSpinBox" name="spinBox_macd_12ema">
+                <property name="value">
+                 <number>12</number>
+                </property>
+               </widget>
               </widget>
              </item>
              <item>
@@ -272,7 +272,11 @@
                  <string>2 EMA</string>
                 </property>
                </widget>
-               <widget class="QSpinBox" name="spinBox_macd_26ema"/>
+               <widget class="QSpinBox" name="spinBox_macd_26ema">
+                <property name="value">
+                 <number>26</number>
+                </property>
+               </widget>
               </widget>
              </item>
             </layout>
@@ -294,7 +298,7 @@
           <item>
            <widget class="QPushButton" name="pushButton_macd_standart_setting">
             <property name="text">
-             <string>Standart setting</string>
+             <string>Default</string>
             </property>
            </widget>
           </item>

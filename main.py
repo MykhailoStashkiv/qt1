@@ -24,12 +24,17 @@ def price_choise(price_choise_text):
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
+        self.price_choise_value_bottom = None
+        self.price_choise_text_bottom = None
+        self.price_choise_value_top = None
+        self.price_choise_text_top = None
+        self.rv_number_candles = None
+        self.rv_price_choise = None
         self.setupUi(self)
-        self.pushButton_show_graph.clicked.connect(self.show_graf)
+        self.pushButton_show_graph.clicked.connect(self.add_line)
         self.pushButton_test.clicked.connect(self.show_log_text)
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
-        self.pushButton_show_line.clicked.connect(self.add_line)
         self.horizontalSlider_top_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_bottom_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_rv_num_candles.valueChanged.connect(self.slider_value_set_text)
@@ -114,6 +119,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.price_choise_text_bottom = self.comboBox_bottom_line_price.currentText()
         self.price_choise_value_bottom = price_choise(self.price_choise_text_bottom)
 
+    def rmax(self):
+        return self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
+
+    def rmin(self):
+        return self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
+
     def show_graph_easy(self):
         self.get_input_setting()
         one_ema = self.spinBox_macd_12ema.value()
@@ -126,19 +137,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.volume_ocv(self.df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
         fplt.plot(macd, ax=ax2, legend='MACD')
         fplt.plot(signal, ax=ax2, legend='Signal')
-        fplt.candle_bull_color = fplt.candle_bear_color = '#000'
-        fplt.volume_bull_color = fplt.volume_bear_color = '#333'
+        # fplt.candle_bull_color = fplt.candle_bear_color = '#000'
+        # fplt.volume_bull_color = fplt.volume_bear_color = '#333'
         fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
         fplt.candlestick_ochl(self.df[['Open', 'Close', 'High', 'Low']], ax=ax)
-        hover_label = fplt.add_legend('', ax=ax)
         axo = ax.overlay()
         fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
         fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
         fplt.show()
-
-    def show_graf(self):
-        self.get_input_setting()
-        self.show_graph_easy()
 
     def show_log_text(self):
         print('Changes saved TEST')
@@ -181,8 +187,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.get_input_setting()
         trend = self.comboBox_rv_trend.currentText()
         tool_name = 'Revative {}'.format(trend)
-        self.textBrowser_message.append('Candles: {}, Rrice: {} '.format(tool_name, self.rv_number_candles, self.rv_price_choise))
-    #     Перевірка. Відносні Мінімум чи Максимум?
+        self.textBrowser_message.append('Candles: {}, Rrice: {} '
+                                        .format(tool_name, self.rv_number_candles, self.rv_price_choise))
+        #     Перевірка. Відносні Мінімум чи Максимум?
         if trend == 'Maximum':
             self.relative_max_func(self.rv_number_candles, self.rv_price_choise)
         else:
@@ -197,6 +204,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             for i_max in range(list_size):
                 max_list.append(df.values[i_max][price_choise_value])
             return max_list
+
         amax = []
         data = get_price_list()
         #  Функція для отримання відносних макс
@@ -241,15 +249,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         return amin
 
     # Функція додавання лінії на графік
-
     def add_line(self):
         self.get_input_setting()
         one_ema = self.spinBox_macd_12ema.value()
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
 
-        rmax = self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
-        rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
+        # rmax = self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
+        # rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
         df = self.df
         ax, ax2 = fplt.create_plot(self.company_name, rows=2)
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
@@ -258,8 +265,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.volume_ocv(df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
         fplt.plot(macd, ax=ax2, legend='MACD')
         fplt.plot(signal, ax=ax2, legend='Signal')
-        fplt.candle_bull_color = fplt.candle_bear_color = '#000'
-        fplt.volume_bull_color = fplt.volume_bear_color = '#333'
+        # fplt.candle_bull_color = fplt.candle_bear_color = '#000'
+        # fplt.volume_bull_color = fplt.volume_bear_color = '#333'
         fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
         fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']], ax=ax)
         axo = ax.overlay()
@@ -292,14 +299,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         # Побудова верхньої лінії
         try:
-            top_line_start = (rmax[0][0], rmax[0][1])
-            top_line_end = get_max_y_coord(rmax[1:])
+            top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
+            top_line_end = get_max_y_coord(self.rmax()[1:])
             x_top = len(df.values)
             y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
             top_new_line_end = (x_top, y_top)
             # Побудова нижньої лінії
-            bottom_line_start = (rmin[0][0], rmin[0][1])
-            bottom_line_end = get_min_y_coord(rmin[1:])
+            bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
+            bottom_line_end = get_min_y_coord(self.rmin()[1:])
             x_bottom = len(df.values)
             y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
             bottom_new_line_end = (x_bottom, y_bottom)
@@ -319,19 +326,21 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
         df['macd_diff'] = macd - signal
-        max_list = list()
+        macd_list = list()
         list_size = len(df['macd_diff'].index)
         for i in range(list_size):
-            max_list.append((i, df['macd_diff'].values[i]))
-        print(max_list)
+            macd_list.append((i, df['macd_diff'].values[i]))
+        print(macd_list)
 
     def standrt_setting(self):
         self.spinBox_macd_12ema.setValue(12)
         self.spinBox_macd_26ema.setValue(26)
         self.spinBox_sigan_line.setValue(9)
-        self.comboBox_interval.setCurrentText('1d')
         self.spinBox_period.setValue(1)
+        self.comboBox_interval.setCurrentText('1d')
         self.comboBox_period.setCurrentText('y')
+        self.comboBox_top_line_price.setCurrentText('High')
+        self.comboBox_bottom_line_price.setCurrentText('Low')
 
 
 # Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"
