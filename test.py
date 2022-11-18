@@ -1,22 +1,27 @@
-test_value = [-1, 1, -2, 3, 40, -5, -6, -7, -8, 9, -10, 11, -12, -13]
-size = 3
+test_value = [8, 7, 6, 5, 4, 3, 2, 1, 0, -1, -2, -3, 1, 2, 3, 4, 5, 8, 9, 10]
 
-index_list = []
-value_list = []
+positive_value = []
+negative_value = []
+size = 3
+signal_buy = []
+signal_sell = []
 
 for i in range(len(test_value) - size):
-    if test_value[i] < 0:
-        continue
+    while test_value[i] < test_value[i + 1]:
+        positive_value.append(test_value[i])
+        if len(positive_value) >= size:
+            signal_buy.append(test_value[i])
+            positive_value = []
 
-    flag = True
-    for n in range(1, size+1):
-        if test_value[i+n] > 0:
-            flag = False
             break
-    if flag:
-        value_list.append(test_value[i])
-        index_list.append(i)
 
-print('value_list', value_list)
-print('index_list', index_list)
+        # else:
+        #     negative_value.append([test_value[i]])
+        #     if len(negative_value) > size:
+        #         signal_sell.append(test_value[i])
+        #         negative_value = []
+
+# print(signal_buy[:-size])
+# print(signal_sell)
+
 
