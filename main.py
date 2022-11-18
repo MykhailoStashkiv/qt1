@@ -41,6 +41,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.horizontalSlider_top_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_bottom_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_rv_num_candles.valueChanged.connect(self.slider_value_set_text)
+        self.horizontalSlider_macd.valueChanged.connect(self.slider_value_set_text)
         self.pushButton_relative_value.clicked.connect(self.relative_value_bottom)
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
@@ -158,12 +159,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.textBrowser_message.append('test')
 
     def slider_value_set_text(self):
+        macd_proof = str(self.horizontalSlider_macd.value())
         top = str(self.horizontalSlider_top_line.value())
         bottom = str(self.horizontalSlider_bottom_line.value())
         rv = str(self.horizontalSlider_rv_num_candles.value())
         self.label_top_line.setText(top + ' Candles')
         self.label_bottom_line.setText(bottom + ' Candles')
         self.label_rv.setText(rv + " Candles")
+        self.label_macd_slider.setText(macd_proof + ' Period')
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
@@ -368,18 +371,29 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         for i in macd_list:
             macd_value.append(i[1])
         print(macd_value)
-        # Отримання списку зі сигналами
-        for i in range(len(macd_value[:-1])):
-            if macd_value[i] > 0:
-                if macd_value[i + 1] < 0:
-                    signal_list_demo.append(macd_list[i][1])
-        # Видалення дублікатів зі списку
-        for i in signal_list_demo:
-            if i not in signal_macd_list:
-                signal_macd_list.append(i)
 
-        print(signal_macd_list)
-        print(len(signal_macd_list))
+        size = self.horizontalSlider_macd.value()
+
+        index_list = []
+        value_list = []
+
+        for i in range(len(macd_value) - size):
+            if macd_value[i] < 0:
+                continue
+
+            flag = True
+            for n in range(1, size + 1):
+                if macd_value[i + n] > 0:
+                    flag = False
+                    break
+            if flag:
+                value_list.append(macd_value[i])
+                index_list.append(i)
+
+        print('len MACD Value ',  len(macd_value))
+        print('value_list', value_list)
+        print('value_list len', len(value_list))
+        print('index_list', index_list)
 
     def standrt_setting(self):
         self.spinBox_macd_12ema.setValue(12)
