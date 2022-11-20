@@ -6,6 +6,8 @@ from config import Config
 from MainWindow import *
 import finplot as fplt
 import yfinance
+import numpy as np
+import matplotlib.pyplot as plt
 
 
 def price_choise(price_choise_text):
@@ -24,6 +26,8 @@ def price_choise(price_choise_text):
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
+        self.oversold = None
+        self.overbought = None
         self.proof = None
         self.price_choise_value_bottom = None
         self.price_choise_text_bottom = None
@@ -125,6 +129,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.price_choise_text_bottom = self.comboBox_bottom_line_price.currentText()
         self.price_choise_value_bottom = price_choise(self.price_choise_text_bottom)
         self.proof = self.horizontalSlider_macd.value()
+
+        self.overbought = self.spinBox_overbought.value()
+        self.oversold = self.spinBox_oversold.value()
 
 
     def rmax(self):
@@ -291,7 +298,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # rmax = self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
         # rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
         df = self.df
-        ax, ax2 = fplt.create_plot(self.company_name, rows=2)
+        ax, ax2, axv = fplt.create_plot(self.company_name, rows=3)
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
         df['macd_diff'] = macd - signal
@@ -319,13 +326,35 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     if value[1] > max_coords[1]:
                         max_coords = value
                 return max_coords
-
+            diff = df.Close.diff().values
+            gains = diff
+            losses = -diff
+            with np.errstate(invalid='ignore'):
+                gains[(gains < 0) | np.isnan(gains)] = 0.0
+                losses[(losses <= 0) | np.isnan(losses)] = 1e-10  # we don't want divide by zero/NaN
+            n = 14
+            m = (n - 1) / n
+            ni = 1 / n
+            g = gains[n] = np.nanmean(gains[:n])
+            l = losses[n] = np.nanmean(losses[:n])
+            gains[:n] = losses[:n] = np.nan
+            for i, v in enumerate(gains[n:], n):
+                g = gains[i] = ni * v + m * g
+            for i, v in enumerate(losses[n:], n):
+                l = losses[i] = ni * v + m * l
+            rs = gains / losses
+            df['rsi'] = 100 - (100 / (1 + rs))
+            df.rsi.plot(ax=axv, legend='RSI')
+            fplt.set_y_range(10, 100, ax=axv)
+            fplt.add_band(30, 70, ax=axv)
             top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
             top_line_end = get_max_y_coord(self.rmax()[1:])
             x_top = len(df.values)
             y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
             top_new_line_end = (x_top, y_top)
             fplt.add_line(top_line_start, top_new_line_end)
+            # fplt.add_line(top_line_end, (top_line_end[0], top_line_end[1]+10))
+            # print(f'Координати верхньої лінії Start{top_line_start}, End{top_line_end}')
 
         if self.bottom_trend_line_use:
             def get_y_coord_min(a, b, x):
@@ -350,6 +379,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             fplt.add_line(bottom_line_start, bottom_new_line_end)
         fplt.show()
 
+    #   Побудова лінії тренду
+    def trend_line(self):
+        pass
+
     def check_macd(self):
         self.get_input_setting()
         one_ema = self.spinBox_macd_12ema.value()
@@ -360,10 +393,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
         df['macd_diff'] = macd - signal
-        signal_list_demo = []
         macd_list = list()
         macd_value = []
-        signal_macd_list = []
         list_size = len(df['macd_diff'].index)
         # Отримання значень MACD
         for i in range(list_size):
@@ -390,16 +421,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 value_list.append(macd_value[i])
                 index_list.append(i)
 
-        print('len MACD Value ',  len(macd_value))
-        print('value_list', value_list)
-        print('value_list len', len(value_list))
-        print('index_list', index_list)
-
     def standrt_setting(self):
         self.spinBox_macd_12ema.setValue(12)
         self.spinBox_macd_26ema.setValue(26)
         self.spinBox_sigan_line.setValue(9)
         self.spinBox_period.setValue(1)
+        self.spinBox_overbought.setValue(70)
+        self.spinBox_oversold.setValue(30)
         self.comboBox_interval.setCurrentText('1d')
         self.comboBox_period.setCurrentText('y')
         self.comboBox_top_line_price.setCurrentText('High')
