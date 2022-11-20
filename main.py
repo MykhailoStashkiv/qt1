@@ -26,6 +26,7 @@ def price_choise(price_choise_text):
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
+        self.period_rsi = None
         self.oversold = None
         self.overbought = None
         self.proof = None
@@ -42,10 +43,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_test.clicked.connect(self.check_macd)
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
+
         self.horizontalSlider_top_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_bottom_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_rv_num_candles.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_macd.valueChanged.connect(self.slider_value_set_text)
+        self.horizontalSlider_rsi.valueChanged.connect(self.slider_value_set_text)
+
         self.pushButton_relative_value.clicked.connect(self.relative_value_bottom)
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
@@ -132,6 +136,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         self.overbought = self.spinBox_overbought.value()
         self.oversold = self.spinBox_oversold.value()
+        
+        self.period_rsi = self.horizontalSlider_rsi.value()
 
 
     def rmax(self):
@@ -140,26 +146,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def rmin(self):
         return self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
 
-    def show_graph_easy(self):
-        self.get_input_setting()
-        one_ema = self.spinBox_macd_12ema.value()
-        two_ema = self.spinBox_macd_26ema.value()
-        signal_line = self.spinBox_sigan_line.value()
-        ax, ax2 = fplt.create_plot(self.company_name, rows=2)
-        macd = self.df.Close.ewm(span=one_ema).mean() - self.df.Close.ewm(span=two_ema).mean()
-        signal = macd.ewm(span=signal_line).mean()
-        self.df['macd_diff'] = macd - signal
-        fplt.volume_ocv(self.df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
-        fplt.plot(macd, ax=ax2, legend='MACD')
-        fplt.plot(signal, ax=ax2, legend='Signal')
-        # fplt.candle_bull_color = fplt.candle_bear_color = '#000'
-        # fplt.volume_bull_color = fplt.volume_bear_color = '#333'
-        fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
-        fplt.candlestick_ochl(self.df[['Open', 'Close', 'High', 'Low']], ax=ax)
-        axo = ax.overlay()
-        fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
-        fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
-        fplt.show()
 
     def show_log_text(self):
         print('Changes saved TEST')
@@ -170,10 +156,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top = str(self.horizontalSlider_top_line.value())
         bottom = str(self.horizontalSlider_bottom_line.value())
         rv = str(self.horizontalSlider_rv_num_candles.value())
+        rsi = str(self.horizontalSlider_rsi.value())
         self.label_top_line.setText(top + ' Candles')
         self.label_bottom_line.setText(bottom + ' Candles')
         self.label_rv.setText(rv + " Candles")
         self.label_macd_slider.setText(macd_proof + ' Period')
+        self.label_rsi.setText(rsi + ' Period')
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
@@ -326,13 +314,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     if value[1] > max_coords[1]:
                         max_coords = value
                 return max_coords
+
             diff = df.Close.diff().values
             gains = diff
             losses = -diff
             with np.errstate(invalid='ignore'):
                 gains[(gains < 0) | np.isnan(gains)] = 0.0
                 losses[(losses <= 0) | np.isnan(losses)] = 1e-10  # we don't want divide by zero/NaN
-            n = 14
+            n = self.period_rsi
             m = (n - 1) / n
             ni = 1 / n
             g = gains[n] = np.nanmean(gains[:n])
@@ -380,8 +369,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.show()
 
     #   Побудова лінії тренду
-    def trend_line(self):
-        pass
 
     def check_macd(self):
         self.get_input_setting()
@@ -389,7 +376,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
         df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
-        ax, ax2 = fplt.create_plot(self.company_name, rows=2)
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
         df['macd_diff'] = macd - signal
@@ -401,14 +387,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             macd_list.append((i, df['macd_diff'].values[i]))
         for i in macd_list:
             macd_value.append(i[1])
-        print(macd_value)
 
         size = self.horizontalSlider_macd.value()
 
-        index_list = []
-        value_list = []
+        cross_index_list_down = []
+        cross_value_list_down = []
 
         for i in range(len(macd_value) - size):
+
             if macd_value[i] < 0:
                 continue
 
@@ -418,10 +404,70 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     flag = False
                     break
             if flag:
-                value_list.append(macd_value[i])
-                index_list.append(i)
+                cross_value_list_down.append(macd_value[i])
+                cross_index_list_down.append(i)
+
+        print(cross_value_list_down)
+        print(macd_value)
+
+    #     Де MACD і Signal line?
+
+        average = (macd[-1] + signal[-1]) / 2
+        average_min = (min(macd) + min(signal)) / 2
+        average_max = (max(macd) + max(macd)) / 2
+
+        procent_negativ = self.oversold * average_min / 100
+        procent_positiv = self.overbought * average_max / 100
+
+        def where_is_macd_line_func():
+            if average > procent_positiv:
+                return 'macd_overbough'
+            if average < procent_negativ:
+                return 'macd_oversold'
+
+        def where_is_macd_index():
+            last_macd = cross_value_list_down[-1]
+            if last_macd is macd_value[- size + 1]:
+                return 'macd_cross_down'
+
+        print(where_is_macd_line_func())
+        print(where_is_macd_index())
+        # print('Oll value MACD', macd_value)
+        # print('Positive MACD ValUE', cross_value_list_down)
+
+
+
+
+    def check_rsi(self):
+        self.get_input_setting()
+        diff = self.df.Close.diff().values
+        gains = diff
+        losses = -diff
+        with np.errstate(invalid='ignore'):
+            gains[(gains < 0) | np.isnan(gains)] = 0.0
+            losses[(losses <= 0) | np.isnan(losses)] = 1e-10  # we don't want divide by zero/NaN
+        n = self.period_rsi
+        m = (n - 1) / n
+        ni = 1 / n
+        g = gains[n] = np.nanmean(gains[:n])
+        l = losses[n] = np.nanmean(losses[:n])
+        gains[:n] = losses[:n] = np.nan
+        for i, v in enumerate(gains[n:], n):
+            g = gains[i] = ni * v + m * g
+        for i, v in enumerate(losses[n:], n):
+            l = losses[i] = ni * v + m * l
+        rs = gains / losses
+        rsi = (100-(100/(1+rs[-1])))
+
+        if rsi > self.overbought:
+            self.textBrowser_signal.setText('RSI in OVERBOUGHT ZONE')
+        #
+        if rsi < self.oversold:
+            self.textBrowser_signal.setText('RSI in OVERSOLD ZONE')
 
     def standrt_setting(self):
+        self.horizontalSlider_macd.setValue(10)
+        self.horizontalSlider_rsi.setValue(14)
         self.spinBox_macd_12ema.setValue(12)
         self.spinBox_macd_26ema.setValue(26)
         self.spinBox_sigan_line.setValue(9)

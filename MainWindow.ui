@@ -222,6 +222,20 @@
          <item>
           <widget class="QComboBox" name="comboBox_favorite_company"/>
          </item>
+         <item>
+          <widget class="QLabel" name="label_period_analysis">
+           <property name="text">
+            <string>TextLabel</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="horizontalSlider_period_analysis">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
         </layout>
        </item>
        <item>
@@ -243,11 +257,31 @@
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="groupBox_10">
+        <widget class="QGroupBox" name="groupBox_8">
          <property name="title">
-          <string>MACD</string>
+          <string>RSI</string>
          </property>
          <layout class="QVBoxLayout" name="verticalLayout_6">
+          <item>
+           <widget class="QLabel" name="label_rsi">
+            <property name="text">
+             <string>TextLabel</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QSlider" name="horizontalSlider_rsi">
+            <property name="maximum">
+             <number>30</number>
+            </property>
+            <property name="value">
+             <number>14</number>
+            </property>
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+           </widget>
+          </item>
           <item>
            <widget class="QLabel" name="label_4">
             <property name="text">
@@ -276,6 +310,15 @@
             </property>
            </widget>
           </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBox_10">
+         <property name="title">
+          <string>MACD</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_8">
           <item>
            <widget class="QLabel" name="label_macd_slider">
             <property name="text">
@@ -285,6 +328,9 @@
           </item>
           <item>
            <widget class="QSlider" name="horizontalSlider_macd">
+            <property name="value">
+             <number>10</number>
+            </property>
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
             </property>
