@@ -49,6 +49,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_test.clicked.connect(self.check_rsi)
         self.pushButton_test.clicked.connect(self.check_macd)
         self.pushButton_test.clicked.connect(self.buy_or_sell_points)
+        self.pushButton_test.clicked.connect(self.test)
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
 
@@ -168,14 +169,26 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             neutral_points += 1
 
         self.label_buy_points.setText(str(buy_points))
+        print('Buy points', buy_points, self.company_name)
         self.label_sell_points.setText(str(sell_points))
+        print('Sell points', sell_points, self.company_name)
         self.label_neutral_points.setText(str(neutral_points))
+        print('Neutral points', neutral_points, self.company_name)
 
+        self.marker = 'On'
+
+    def test(self):
+        company_list = ["TSLA", "AAPL", "AMZN", "TWTR"]
+        for i in company_list:
+            self.company_name = i
+            self.check_macd()
+            self.buy_or_sell_points()
 
     #    Змінні
     def get_input_setting(self):
+        if self.marker == 'On':
+            self.company_name = self.comboBox_favorite_company.currentText()
 
-        self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
