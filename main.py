@@ -1,3 +1,4 @@
+import json
 import sys
 from PyQt5.QtWidgets import QApplication, QGridLayout, QMainWindow, QGraphicsView, QComboBox, QLabel
 
@@ -26,6 +27,7 @@ def price_choise(price_choise_text):
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
+        self.marker = None
         self.proof_period_after_macd = None
         self.proof_period_before_macd = None
         self.period_rsi = None
@@ -56,26 +58,21 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
 
+        self.pushButton_cycle.clicked.connect(self.cycle_mod)
+
         self.horizontalSlider_top_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_bottom_line.valueChanged.connect(self.slider_value_set_text)
-        self.horizontalSlider_rv_num_candles.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_macd.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_rsi.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_macd_before.valueChanged.connect(self.slider_value_set_text)
 
-        self.pushButton_relative_value.clicked.connect(self.relative_value_bottom)
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
         self.checkBox_botto_trend_line.stateChanged.connect(self.if_use_bottom_line)
         self.config = Config()
 
-        revative_value_trend = ['Maximum', 'Minimum']
-        for i in revative_value_trend:
-            self.comboBox_rv_trend.addItem(i)
-
         revative_value_price = ['Open', 'Close', 'High', 'Low']
         for i in revative_value_price:
-            self.comboBox_rv_price.addItem(i)
             self.comboBox_top_line_price.addItem(i)
             self.comboBox_bottom_line_price.addItem(i)
 
@@ -95,8 +92,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.spinBox_period.setValue(self.config.period_value)
         self.comboBox_period.setCurrentText(self.config.interval_text)
         self.comboBox_interval.setCurrentText(self.config.interval)
-        self.horizontalSlider_rv_num_candles.setValue(self.config.rv_number_candles)
-        self.comboBox_rv_trend.setCurrentText(self.config.rv_trend)
         self.horizontalSlider_top_line.setValue(self.config.top_line_slider)
         self.horizontalSlider_bottom_line.setValue(self.config.bottom_line_slider)
 
@@ -105,9 +100,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.config.period_value = self.spinBox_period.value()
             self.config.interval_text = self.comboBox_period.currentText()
             self.config.interval = self.comboBox_interval.currentText()
-            self.config.rv_price_choise = self.comboBox_rv_price.currentText()
-            self.config.rv_number_candles = self.horizontalSlider_rv_num_candles.value()
-            self.config.rv_trend = self.comboBox_rv_trend.currentText()
             self.config.top_line_slider = self.horizontalSlider_top_line.value()
             self.config.bottom_line_slider = self.horizontalSlider_bottom_line.value()
             # self.checkBox_relative_value.setChecked(False)
@@ -117,9 +109,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.comboBox_period.currentIndexChanged.connect(save_cfg)
         self.comboBox_interval.currentTextChanged.connect(save_cfg)
         self.comboBox_favorite_company.currentTextChanged.connect(save_cfg)
-        self.comboBox_rv_price.currentTextChanged.connect(save_cfg)
-        self.horizontalSlider_rv_num_candles.valueChanged.connect(save_cfg)
-        self.comboBox_rv_trend.currentTextChanged.connect(save_cfg)
         self.horizontalSlider_top_line.valueChanged.connect(save_cfg)
         self.horizontalSlider_bottom_line.valueChanged.connect(save_cfg)
 
@@ -135,8 +124,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.macd_position_signal = 'Neutral'
         self.macd_cross_signal = 'Neutral'
 
-
     def buy_or_sell_points(self):
+        self.textBrowser_message.setText('')
         buy_points = 0
         sell_points = 0
         neutral_points = 0
@@ -172,27 +161,35 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             neutral_points += 1
 
         self.label_buy_points.setText(str(buy_points))
-        print('Buy points', buy_points, self.company_name)
+        buy_str = str(('Buy points', buy_points, self.company_name))
+        self.textBrowser_message.append(buy_str)
         self.label_sell_points.setText(str(sell_points))
-        print('Sell points', sell_points, self.company_name)
+        sell_str = str(('Sell points', sell_points, self.company_name))
+        self.textBrowser_message.append(sell_str)
         self.label_neutral_points.setText(str(neutral_points))
-        print('Neutral points', neutral_points, self.company_name)
+        neutral_str = str(('Neutral points', neutral_points, self.company_name))
+        self.textBrowser_message.append(neutral_str)
 
-
-    def test(self):
-        company_list = ["TSLA", "AAPL", "AMZN", "TWTR"]
+    def cycle_mod(self):
+        self.textBrowser_message.setText('')
+        f = open('settings.cfg', 'r')
+        lines = f.readlines()
+        company_lines = lines[4]
+        company_lines_str = json.loads(company_lines)
+        company_list = company_lines_str
+        self.get_input_setting()
         for i in company_list:
             self.company_name = i
             self.check_macd()
             self.buy_or_sell_points()
+        f.close()
 
     #    Змінні
     def get_input_setting(self):
         self.company_name = self.comboBox_favorite_company.currentText()
+
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
-        self.rv_price_choise = price_choise(self.comboBox_rv_price.currentText())
-        self.rv_number_candles = self.horizontalSlider_rv_num_candles.value()
 
         # Вибір ціни для верхньої лінії
         self.price_choise_text_top = self.comboBox_top_line_price.currentText()
@@ -215,18 +212,16 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def show_log_text(self):
         print('Changes saved TEST')
-        self.textBrowser_message.append('test')
+        self.textBrowser_log.append('test')
 
     def slider_value_set_text(self):
         macd_proof = str(self.horizontalSlider_macd.value())
         top = str(self.horizontalSlider_top_line.value())
         bottom = str(self.horizontalSlider_bottom_line.value())
-        rv = str(self.horizontalSlider_rv_num_candles.value())
         rsi = str(self.horizontalSlider_rsi.value())
         before = str(self.horizontalSlider_macd_before.value())
         self.label_top_line.setText(top + ' Candles')
         self.label_bottom_line.setText(bottom + ' Candles')
-        self.label_rv.setText(rv + " Candles")
         self.label_macd_slider.setText(macd_proof + ' Period')
         self.label_rsi.setText(rsi + ' Period')
         self.label_before.setText('Proof priod "Before" ' + before)
@@ -236,9 +231,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         error_add = 'The item {} already exists'.format(tiker_name_input)
         success_add = 'The item {} is added'.format(tiker_name_input)
         if tiker_name_input in self.config.favorite_company_list:
-            self.textBrowser_message.append(error_add)
+            self.textBrowser_log.append(error_add)
         else:
-            self.textBrowser_message.append(success_add)
+            self.textBrowser_log.append(success_add)
             self.comboBox_favorite_company.addItem(tiker_name_input)
             self.config.favorite_company_list.append(tiker_name_input)
             self.config.update()
@@ -249,23 +244,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         success_del = 'The item {} is deleted'.format(selected_items)
         index_item = self.comboBox_favorite_company.findText(self.comboBox_favorite_company.currentText())
         if len(self.config.favorite_company_list) <= 0:
-            self.textBrowser_message.append(error_del)
+            self.textBrowser_log.append(error_del)
         else:
-            self.textBrowser_message.append(success_del)
+            self.textBrowser_log.append(success_del)
             self.comboBox_favorite_company.removeItem(index_item)
             self.config.favorite_company_list.pop(index_item)
             self.config.update()
-
-    def relative_value_bottom(self):
-        trend = self.comboBox_rv_trend.currentText()
-        tool_name = 'Revative {}'.format(trend)
-        self.textBrowser_message.append('Candles: {}, Rrice: {} '
-                                        .format(tool_name, self.rv_number_candles, self.rv_price_choise))
-        #     Перевірка. Відносні Мінімум чи Максимум?
-        if trend == 'Maximum':
-            self.relative_max_func(self.rv_number_candles, self.rv_price_choise)
-        else:
-            self.relative_min_func(self.rv_number_candles, self.rv_price_choise)
 
     def relative_max_func(self, size, price_choise_value):
 
@@ -366,8 +350,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # if self.trend_line_use:
         if self.top_trend_line_use:
             def get_y_coord_max(a, b, x):
-                m = (a[1] - b[1]) / (a[0] - b[0])
-                y = m * (x - a[0]) + a[1]
+                m_data = (a[1] - b[1]) / (a[0] - b[0])
+                y = m_data * (x - a[0]) + a[1]
                 return y
 
             def get_max_y_coord(values):
@@ -387,12 +371,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             m = (n - 1) / n
             ni = 1 / n
             g = gains[n] = np.nanmean(gains[:n])
-            l = losses[n] = np.nanmean(losses[:n])
+            l_data = losses[n] = np.nanmean(losses[:n])
             gains[:n] = losses[:n] = np.nan
             for i, v in enumerate(gains[n:], n):
                 g = gains[i] = ni * v + m * g
             for i, v in enumerate(losses[n:], n):
-                l = losses[i] = ni * v + m * l
+                l_data = losses[i] = ni * v + m * l_data
             rs = gains / losses
             self.df['rsi'] = 100 - (100 / (1 + rs))
             self.df.rsi.plot(ax=axv, legend='RSI')
@@ -409,8 +393,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if self.bottom_trend_line_use:
             def get_y_coord_min(a, b, x):
-                m = (a[1] - b[1]) / (a[0] - b[0])
-                y = m * (x - a[0]) + a[1]
+                m_point = (a[1] - b[1]) / (a[0] - b[0])
+                y = m_point * (x - a[0]) + a[1]
                 return y
 
             def get_min_y_coord(values):
@@ -509,15 +493,15 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         marker = False
                 return marker
         except:
-            self.textBrowser_message.append('Error function: if_value_after_is_negative List too short')
+            self.textBrowser_log.append('Error function: if_value_after_is_negative List too short')
 
         # 3 Функція перевірки Чи ряд чисел ДО також є позитивним
 
         def if_value_before_is_positive():
             marker = True
-            n = find_plus_index[-1]
+            n_value = find_plus_index[-1]
             for m in range(proof_a_macd_trend_before + 1):
-                if macd_value[n - m] < 0:
+                if macd_value[n_value - m] < 0:
                     marker = False
             return marker
 
@@ -549,9 +533,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         def if_value_before_is_negative():
             marker = True
-            n = find_minus_index[-1]
+            n_n = find_minus_index[-1]
             for m in range(proof_a_macd_trend_before + 1):
-                if macd_value[n - m] > 0:
+                if macd_value[n_n - m] > 0:
                     marker = False
             return marker
 
@@ -569,10 +553,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # Перевірки
         self.label_macd_cross_ansver.setText('Neutral')
         self.label_macd_value_tendetion_ansver.setText('Neutral')
-        self.label_where_macd_ansver.setText('Neutral')
+        self.label_where_macd_ansver.setText('Netural')
 
         macd_position_signal = 'Neutral'
-        macd_tendetion_signal = 'Neutral'
         macd_cross_signal = 'Neutral'
 
         if average > procent_positiv:
@@ -613,12 +596,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         m = (n - 1) / n
         ni = 1 / n
         g = gains[n] = np.nanmean(gains[:n])
-        l = losses[n] = np.nanmean(losses[:n])
+        l_number = losses[n] = np.nanmean(losses[:n])
         gains[:n] = losses[:n] = np.nan
         for i, v in enumerate(gains[n:], n):
             g = gains[i] = ni * v + m * g
         for i, v in enumerate(losses[n:], n):
-            l = losses[i] = ni * v + m * l
+            l_number = losses[i] = ni * v + m * l_number
         rs = gains / losses
         rsi = (100 - (100 / (1 + rs[-1])))
         list_rsi = (100 - (100 / (1 + rs[-self.proof_period_before_macd:])))
@@ -648,7 +631,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             return res
 
         # Перевірки
-        rsi_tendetion_signal = 'Neutral'
         rsi_position_signal = 'Neutral'
 
         self.label_where_rsi_ansver.setText('Neutral')
