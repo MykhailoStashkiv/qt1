@@ -28,208 +28,230 @@
       <property name="title">
        <string>Signal</string>
       </property>
-      <layout class="QVBoxLayout" name="verticalLayout_9">
-       <item>
-        <widget class="QGroupBox" name="groupBox_12">
-         <property name="title">
-          <string>MACD Signal</string>
-         </property>
-         <layout class="QVBoxLayout" name="verticalLayout_10">
-          <item>
-           <widget class="QSplitter" name="splitter_4">
-            <property name="orientation">
-             <enum>Qt::Horizontal</enum>
-            </property>
-            <widget class="QLabel" name="label_where_macd_question">
-             <property name="text">
-              <string>Where is MACD? - </string>
-             </property>
-            </widget>
-            <widget class="QLabel" name="label_where_macd_ansver">
-             <property name="font">
-              <font>
-               <weight>75</weight>
-               <bold>true</bold>
-              </font>
-             </property>
-             <property name="text">
-              <string>No fata</string>
-             </property>
-            </widget>
-           </widget>
-          </item>
-          <item>
-           <widget class="QSplitter" name="splitter_5">
-            <property name="orientation">
-             <enum>Qt::Horizontal</enum>
-            </property>
-            <widget class="QLabel" name="label_macd_cross_question">
-             <property name="text">
-              <string>MACD Cross? - </string>
-             </property>
-            </widget>
-            <widget class="QLabel" name="label_macd_cross_ansver">
-             <property name="font">
-              <font>
-               <weight>75</weight>
-               <bold>true</bold>
-              </font>
-             </property>
-             <property name="text">
-              <string>No data</string>
-             </property>
-            </widget>
-           </widget>
-          </item>
-          <item>
-           <widget class="QSplitter" name="splitter_6">
-            <property name="orientation">
-             <enum>Qt::Horizontal</enum>
-            </property>
-            <widget class="QLabel" name="label_macd_value_tendetion_question">
-             <property name="text">
-              <string>Are MACD values ​​rising or falling?-</string>
-             </property>
-            </widget>
-            <widget class="QLabel" name="label_macd_value_tendetion_ansver">
-             <property name="font">
-              <font>
-               <weight>75</weight>
-               <bold>true</bold>
-              </font>
-             </property>
-             <property name="text">
-              <string>No data</string>
-             </property>
-            </widget>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="groupBox_13">
-         <property name="title">
-          <string>RSI Signal</string>
-         </property>
-         <layout class="QVBoxLayout" name="verticalLayout_11">
-          <item>
-           <widget class="QSplitter" name="splitter_7">
-            <property name="orientation">
-             <enum>Qt::Horizontal</enum>
-            </property>
-            <widget class="QLabel" name="label_where_rsi_question">
-             <property name="text">
-              <string>Where is RSI?- </string>
-             </property>
-            </widget>
-            <widget class="QLabel" name="label_where_rsi_ansver">
-             <property name="font">
-              <font>
-               <weight>75</weight>
-               <bold>true</bold>
-              </font>
-             </property>
-             <property name="text">
-              <string>No data</string>
-             </property>
-            </widget>
-           </widget>
-          </item>
-          <item>
-           <widget class="QSplitter" name="splitter_8">
-            <property name="orientation">
-             <enum>Qt::Horizontal</enum>
-            </property>
-            <widget class="QLabel" name="label_rsi_values_tendetio_question">
-             <property name="text">
-              <string>Are RSI values rising or falling?- </string>
-             </property>
-            </widget>
-            <widget class="QLabel" name="label_tendetion_rsi_ansver">
-             <property name="font">
-              <font>
-               <weight>75</weight>
-               <bold>true</bold>
-              </font>
-             </property>
-             <property name="text">
-              <string>No data</string>
-             </property>
-            </widget>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QSplitter" name="splitter_10">
-         <property name="orientation">
-          <enum>Qt::Horizontal</enum>
-         </property>
-         <widget class="QLabel" name="label_6">
-          <property name="text">
-           <string>Buy points:</string>
+      <widget class="QGroupBox" name="groupBox_12">
+       <property name="geometry">
+        <rect>
+         <x>8</x>
+         <y>21</y>
+         <width>232</width>
+         <height>81</height>
+        </rect>
+       </property>
+       <property name="title">
+        <string>MACD Signal</string>
+       </property>
+       <layout class="QVBoxLayout" name="verticalLayout_10">
+        <item>
+         <widget class="QSplitter" name="splitter_4">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
           </property>
+          <widget class="QLabel" name="label_where_macd_question">
+           <property name="text">
+            <string>Where is MACD? - </string>
+           </property>
+          </widget>
+          <widget class="QLabel" name="label_where_macd_ansver">
+           <property name="font">
+            <font>
+             <weight>75</weight>
+             <bold>true</bold>
+            </font>
+           </property>
+           <property name="text">
+            <string>No fata</string>
+           </property>
+          </widget>
          </widget>
-         <widget class="QLabel" name="label_buy_points">
-          <property name="text">
-           <string>TextLabel</string>
+        </item>
+        <item>
+         <widget class="QSplitter" name="splitter_5">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
           </property>
+          <widget class="QLabel" name="label_macd_cross_question">
+           <property name="text">
+            <string>MACD Cross? - </string>
+           </property>
+          </widget>
+          <widget class="QLabel" name="label_macd_cross_ansver">
+           <property name="font">
+            <font>
+             <weight>75</weight>
+             <bold>true</bold>
+            </font>
+           </property>
+           <property name="text">
+            <string>No data</string>
+           </property>
+          </widget>
          </widget>
-        </widget>
-       </item>
-       <item>
-        <widget class="QSplitter" name="splitter_11">
-         <property name="orientation">
-          <enum>Qt::Horizontal</enum>
-         </property>
-         <widget class="QLabel" name="label_7">
-          <property name="text">
-           <string>Sell points:</string>
+        </item>
+        <item>
+         <widget class="QSplitter" name="splitter_6">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
           </property>
+          <widget class="QLabel" name="label_macd_value_tendetion_question">
+           <property name="text">
+            <string>Are MACD values ​​rising or falling?-</string>
+           </property>
+          </widget>
+          <widget class="QLabel" name="label_macd_value_tendetion_ansver">
+           <property name="font">
+            <font>
+             <weight>75</weight>
+             <bold>true</bold>
+            </font>
+           </property>
+           <property name="text">
+            <string>No data</string>
+           </property>
+          </widget>
          </widget>
-         <widget class="QLabel" name="label_sell_points">
-          <property name="text">
-           <string>TextLabel</string>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QGroupBox" name="groupBox_13">
+       <property name="geometry">
+        <rect>
+         <x>8</x>
+         <y>107</y>
+         <width>223</width>
+         <height>62</height>
+        </rect>
+       </property>
+       <property name="title">
+        <string>RSI Signal</string>
+       </property>
+       <layout class="QVBoxLayout" name="verticalLayout_11">
+        <item>
+         <widget class="QSplitter" name="splitter_7">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
           </property>
+          <widget class="QLabel" name="label_where_rsi_question">
+           <property name="text">
+            <string>Where is RSI?- </string>
+           </property>
+          </widget>
+          <widget class="QLabel" name="label_where_rsi_ansver">
+           <property name="font">
+            <font>
+             <weight>75</weight>
+             <bold>true</bold>
+            </font>
+           </property>
+           <property name="text">
+            <string>No data</string>
+           </property>
+          </widget>
          </widget>
-        </widget>
-       </item>
-       <item>
-        <widget class="QSplitter" name="splitter_12">
-         <property name="orientation">
-          <enum>Qt::Horizontal</enum>
-         </property>
-         <widget class="QLabel" name="label_8">
-          <property name="text">
-           <string>Neutral points:</string>
+        </item>
+        <item>
+         <widget class="QSplitter" name="splitter_8">
+          <property name="orientation">
+           <enum>Qt::Horizontal</enum>
           </property>
+          <widget class="QLabel" name="label_rsi_values_tendetio_question">
+           <property name="text">
+            <string>Are RSI values rising or falling?- </string>
+           </property>
+          </widget>
+          <widget class="QLabel" name="label_tendetion_rsi_ansver">
+           <property name="font">
+            <font>
+             <weight>75</weight>
+             <bold>true</bold>
+            </font>
+           </property>
+           <property name="text">
+            <string>No data</string>
+           </property>
+          </widget>
          </widget>
-         <widget class="QLabel" name="label_neutral_points">
-          <property name="text">
-           <string>TextLabel</string>
-          </property>
-         </widget>
-        </widget>
-       </item>
-       <item>
-        <widget class="QTextBrowser" name="textBrowser_message"/>
-       </item>
-       <item>
-        <spacer name="verticalSpacer">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
-        </spacer>
-       </item>
-      </layout>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QTextBrowser" name="textBrowser_message">
+       <property name="geometry">
+        <rect>
+         <x>8</x>
+         <y>231</y>
+         <width>256</width>
+         <height>192</height>
+        </rect>
+       </property>
+      </widget>
+      <widget class="QSplitter" name="splitter_10">
+       <property name="geometry">
+        <rect>
+         <x>8</x>
+         <y>174</y>
+         <width>102</width>
+         <height>14</height>
+        </rect>
+       </property>
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <widget class="QLabel" name="label_6">
+        <property name="text">
+         <string>Buy points:</string>
+        </property>
+       </widget>
+       <widget class="QLabel" name="label_buy_points">
+        <property name="text">
+         <string>TextLabel</string>
+        </property>
+       </widget>
+      </widget>
+      <widget class="QSplitter" name="splitter_11">
+       <property name="geometry">
+        <rect>
+         <x>8</x>
+         <y>193</y>
+         <width>101</width>
+         <height>14</height>
+        </rect>
+       </property>
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <widget class="QLabel" name="label_7">
+        <property name="text">
+         <string>Sell points:</string>
+        </property>
+       </widget>
+       <widget class="QLabel" name="label_sell_points">
+        <property name="text">
+         <string>TextLabel</string>
+        </property>
+       </widget>
+      </widget>
+      <widget class="QSplitter" name="splitter_12">
+       <property name="geometry">
+        <rect>
+         <x>8</x>
+         <y>212</y>
+         <width>119</width>
+         <height>14</height>
+        </rect>
+       </property>
+       <property name="orientation">
+        <enum>Qt::Horizontal</enum>
+       </property>
+       <widget class="QLabel" name="label_8">
+        <property name="text">
+         <string>Neutral points:</string>
+        </property>
+       </widget>
+       <widget class="QLabel" name="label_neutral_points">
+        <property name="text">
+         <string>TextLabel</string>
+        </property>
+       </widget>
+      </widget>
      </widget>
     </item>
     <item row="1" column="2">

@@ -46,11 +46,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.bottom_trend_line_use = True
         self.setupUi(self)
         self.pushButton_test.clicked.connect(self.get_input_setting)
-        self.pushButton_show_graph.clicked.connect(self.add_line)
-        self.pushButton_show_graph.clicked.connect(self.get_input_setting)
-        self.pushButton_test.clicked.connect(self.check_rsi)
         self.pushButton_test.clicked.connect(self.check_macd)
         self.pushButton_test.clicked.connect(self.buy_or_sell_points)
+        self.pushButton_test.clicked.connect(self.check_rsi)
+
+        self.pushButton_show_graph.clicked.connect(self.get_input_setting)
+        self.pushButton_show_graph.clicked.connect(self.add_line)
 
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
@@ -190,7 +191,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
-        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         self.rv_price_choise = price_choise(self.comboBox_rv_price.currentText())
         self.rv_number_candles = self.horizontalSlider_rv_num_candles.value()
 
@@ -205,6 +205,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.oversold = self.spinBox_oversold.value()
         self.period_rsi = self.horizontalSlider_rsi.value()
         self.proof_period_before_macd = self.horizontalSlider_macd_before.value()
+        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
 
     def rmax(self):
         return self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
@@ -267,13 +268,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.relative_min_func(self.rv_number_candles, self.rv_price_choise)
 
     def relative_max_func(self, size, price_choise_value):
-        df = self.df
 
         def get_price_list():
             max_list = list()
-            list_size = len(df.index)
+            list_size = len(self.df.index)
             for i_max in range(list_size):
-                max_list.append(df.values[i_max][price_choise_value])
+                max_list.append(self.df.values[i_max][price_choise_value])
             return max_list
 
         amax = []
@@ -293,13 +293,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція пошуку відносних мінімумів
 
     def relative_min_func(self, size, price_choise_value):
-        df = self.df
 
         def get_price_list():
             max_list = list()
-            list_size = len(df.index)
+            list_size = len(self.df.index)
             for i_min in range(list_size):
-                max_list.append(df.values[i_min][price_choise_value])
+                max_list.append(self.df.values[i_min][price_choise_value])
             return max_list
 
         amin = []
@@ -349,21 +348,20 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         # rmax = self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
         # rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
-        df = self.df
         ax, ax2, axv = fplt.create_plot(self.company_name, rows=3)
-        macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
+        macd = self.df.Close.ewm(span=one_ema).mean() - self.df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
-        df['macd_diff'] = macd - signal
-        fplt.volume_ocv(df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
+        self.df['macd_diff'] = macd - signal
+        fplt.volume_ocv(self.df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
         fplt.plot(macd, ax=ax2, legend='MACD')
         fplt.plot(signal, ax=ax2, legend='Signal')
         # fplt.candle_bull_color = fplt.candle_bear_color = '#000'
         # fplt.volume_bull_color = fplt.volume_bear_color = '#333'
         fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
-        fplt.candlestick_ochl(df[['Open', 'Close', 'High', 'Low']], ax=ax)
+        fplt.candlestick_ochl(self.df[['Open', 'Close', 'High', 'Low']], ax=ax)
         axo = ax.overlay()
-        fplt.volume_ocv(df[['Open', 'Close', 'Volume']], ax=axo)
-        fplt.plot(df.Volume.ewm(span=24).mean(), ax=axo, color=1)
+        fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
+        fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
 
         # if self.trend_line_use:
         if self.top_trend_line_use:
@@ -379,7 +377,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         max_coords = value
                 return max_coords
 
-            diff = df.Close.diff().values
+            diff = self.df.Close.diff().values
             gains = diff
             losses = -diff
             with np.errstate(invalid='ignore'):
@@ -396,13 +394,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             for i, v in enumerate(losses[n:], n):
                 l = losses[i] = ni * v + m * l
             rs = gains / losses
-            df['rsi'] = 100 - (100 / (1 + rs))
-            df.rsi.plot(ax=axv, legend='RSI')
+            self.df['rsi'] = 100 - (100 / (1 + rs))
+            self.df.rsi.plot(ax=axv, legend='RSI')
             fplt.set_y_range(10, 100, ax=axv)
             fplt.add_band(30, 70, ax=axv)
             top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
             top_line_end = get_max_y_coord(self.rmax()[1:])
-            x_top = len(df.values)
+            x_top = len(self.df.values)
             y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
             top_new_line_end = (x_top, y_top)
             fplt.add_line(top_line_start, top_new_line_end)
@@ -426,7 +424,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             # Побудова нижньої лінії
             bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
             bottom_line_end = get_min_y_coord(self.rmin()[1:])
-            x_bottom = len(df.values)
+            x_bottom = len(self.df.values)
             y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
             bottom_new_line_end = (x_bottom, y_bottom)
             fplt.add_line(bottom_line_start, bottom_new_line_end)
@@ -571,7 +569,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # Перевірки
         self.label_macd_cross_ansver.setText('Neutral')
         self.label_macd_value_tendetion_ansver.setText('Neutral')
-        self.label_where_macd_ansver.setText('Netural')
+        self.label_where_macd_ansver.setText('Neutral')
 
         macd_position_signal = 'Neutral'
         macd_tendetion_signal = 'Neutral'
