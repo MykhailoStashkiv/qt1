@@ -45,11 +45,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.top_trend_line_use = True
         self.bottom_trend_line_use = True
         self.setupUi(self)
+        self.pushButton_test.clicked.connect(self.get_input_setting)
         self.pushButton_show_graph.clicked.connect(self.add_line)
+        self.pushButton_show_graph.clicked.connect(self.get_input_setting)
         self.pushButton_test.clicked.connect(self.check_rsi)
         self.pushButton_test.clicked.connect(self.check_macd)
         self.pushButton_test.clicked.connect(self.buy_or_sell_points)
-        self.pushButton_test.clicked.connect(self.test)
+
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
 
@@ -175,7 +177,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.label_neutral_points.setText(str(neutral_points))
         print('Neutral points', neutral_points, self.company_name)
 
-        self.marker = 'On'
 
     def test(self):
         company_list = ["TSLA", "AAPL", "AMZN", "TWTR"]
@@ -186,9 +187,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     #    Змінні
     def get_input_setting(self):
-        if self.marker == 'On':
-            self.company_name = self.comboBox_favorite_company.currentText()
-
+        self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
@@ -257,7 +256,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.config.update()
 
     def relative_value_bottom(self):
-        self.get_input_setting()
         trend = self.comboBox_rv_trend.currentText()
         tool_name = 'Revative {}'.format(trend)
         self.textBrowser_message.append('Candles: {}, Rrice: {} '
@@ -295,7 +293,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     # Функція пошуку відносних мінімумів
 
     def relative_min_func(self, size, price_choise_value):
-        self.get_input_setting()
         df = self.df
 
         def get_price_list():
@@ -346,7 +343,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     # Функція додавання лінії на графік
     def add_line(self):
-        self.get_input_setting()
         one_ema = self.spinBox_macd_12ema.value()
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
@@ -440,7 +436,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def check_macd(self):
         global if_value_after_is_negative
-        self.get_input_setting()
         one_ema = self.spinBox_macd_12ema.value()
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
@@ -610,7 +605,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         #     Функція узагальнення інформації
 
     def check_rsi(self):
-        self.get_input_setting()
         diff = self.df.Close.diff().values
         gains = diff
         losses = -diff
