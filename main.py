@@ -125,7 +125,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.macd_cross_signal = 'Neutral'
 
     def buy_or_sell_points(self):
-        self.textBrowser_message.setText('')
         buy_points = 0
         sell_points = 0
         neutral_points = 0
@@ -171,7 +170,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.textBrowser_message.append(neutral_str)
 
     def cycle_mod(self):
-        self.textBrowser_message.setText('')
+        # companies = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST', 'AVGO', 'AZN',
+        #  'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD', 'INTC', 'SBUX', 'SNY', 'INTU',
+        #  'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD', 'VRTX', 'REGN', 'CHTR', 'BKNG', 'MRNA',
+        #  'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO', 'MRK', 'NVO', 'PEP', 'GEN', 'ASML',
+        #  'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD', 'CSCO', 'DHR', 'NVS', 'TMUS', 'ACN', 'ABT',
+        #  'WFC', 'DIS', 'LIN']
         f = open('settings.cfg', 'r')
         lines = f.readlines()
         company_lines = lines[4]
