@@ -1,14 +1,12 @@
 import json
 import sys
-from PyQt5.QtWidgets import QApplication, QGridLayout, QMainWindow, QGraphicsView, QComboBox, QLabel
+from PyQt5.QtWidgets import QApplication, QMainWindow
 
-import test
 from config import Config
 from MainWindow import *
 import finplot as fplt
 import yfinance
 import numpy as np
-import matplotlib.pyplot as plt
 
 
 def price_choise(price_choise_text):
@@ -27,6 +25,7 @@ def price_choise(price_choise_text):
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
+        self.macd_position_check = None
         self.marker = None
         self.proof_period_after_macd = None
         self.proof_period_before_macd = None
@@ -69,6 +68,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
         self.checkBox_botto_trend_line.stateChanged.connect(self.if_use_bottom_line)
+        self.checkBox_where_is_macd.stateChanged.connect(self.check_boxes_if_you_use_signal)
         self.config = Config()
 
         revative_value_price = ['Open', 'Close', 'High', 'Low']
@@ -185,6 +185,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         for i in company_list:
             self.company_name = i
             self.check_macd()
+            self.check_rsi()
             self.buy_or_sell_points()
         f.close()
 
@@ -306,25 +307,21 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def if_use_top_line(self):
         if self.checkBox_top_trend_line.isChecked():
             self.top_trend_line_use = True
-            print('Top True')
             self.horizontalSlider_top_line.setEnabled(True)
             self.comboBox_top_line_price.setEnabled(True)
         else:
             self.top_trend_line_use = False
-            print('Top False')
             self.horizontalSlider_top_line.setEnabled(False)
             self.comboBox_top_line_price.setEnabled(False)
 
     def if_use_bottom_line(self):
         if self.checkBox_botto_trend_line.isChecked():
             self.bottom_trend_line_use = True
-            print('Bottom True')
             self.horizontalSlider_bottom_line.setEnabled(True)
             self.comboBox_bottom_line_price.setEnabled(True)
 
         else:
             self.bottom_trend_line_use = False
-            print('Bottom False')
             self.horizontalSlider_bottom_line.setEnabled(False)
             self.comboBox_bottom_line_price.setEnabled(False)
 
@@ -350,6 +347,27 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         axo = ax.overlay()
         fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
         fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
+        diff = self.df.Close.diff().values
+        gains = diff
+        losses = -diff
+        with np.errstate(invalid='ignore'):
+            gains[(gains < 0) | np.isnan(gains)] = 0.0
+            losses[(losses <= 0) | np.isnan(losses)] = 1e-10  # we don't want divide by zero/NaN
+        n = self.period_rsi
+        m = (n - 1) / n
+        ni = 1 / n
+        g = gains[n] = np.nanmean(gains[:n])
+        l_data = losses[n] = np.nanmean(losses[:n])
+        gains[:n] = losses[:n] = np.nan
+        for i, v in enumerate(gains[n:], n):
+            g = gains[i] = ni * v + m * g
+        for i, v in enumerate(losses[n:], n):
+            l_data = losses[i] = ni * v + m * l_data
+        rs = gains / losses
+        self.df['rsi'] = 100 - (100 / (1 + rs))
+        self.df.rsi.plot(ax=axv, legend='RSI')
+        fplt.set_y_range(10, 100, ax=axv)
+        fplt.add_band(30, 70, ax=axv)
 
         # if self.trend_line_use:
         if self.top_trend_line_use:
@@ -365,27 +383,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         max_coords = value
                 return max_coords
 
-            diff = self.df.Close.diff().values
-            gains = diff
-            losses = -diff
-            with np.errstate(invalid='ignore'):
-                gains[(gains < 0) | np.isnan(gains)] = 0.0
-                losses[(losses <= 0) | np.isnan(losses)] = 1e-10  # we don't want divide by zero/NaN
-            n = self.period_rsi
-            m = (n - 1) / n
-            ni = 1 / n
-            g = gains[n] = np.nanmean(gains[:n])
-            l_data = losses[n] = np.nanmean(losses[:n])
-            gains[:n] = losses[:n] = np.nan
-            for i, v in enumerate(gains[n:], n):
-                g = gains[i] = ni * v + m * g
-            for i, v in enumerate(losses[n:], n):
-                l_data = losses[i] = ni * v + m * l_data
-            rs = gains / losses
-            self.df['rsi'] = 100 - (100 / (1 + rs))
-            self.df.rsi.plot(ax=axv, legend='RSI')
-            fplt.set_y_range(10, 100, ax=axv)
-            fplt.add_band(30, 70, ax=axv)
             top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
             top_line_end = get_max_y_coord(self.rmax()[1:])
             x_top = len(self.df.values)
@@ -491,6 +488,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
         try:
             def if_value_after_is_negative():
+                print(macd_value)
                 marker = True
                 for m in macd_value[find_plus_index[-1] + 1:]:
                     if m > 0:
@@ -561,13 +559,18 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         macd_position_signal = 'Neutral'
         macd_cross_signal = 'Neutral'
+        self.macd_position_check = True
 
-        if average > procent_positiv:
-            self.label_where_macd_ansver.setText('MACD Overbough (Sell)')
-            macd_position_signal = 'Sell'
-        if average < procent_negativ:
-            self.label_where_macd_ansver.setText('MACD Oversold (Buy)')
-            macd_position_signal = 'Buy'
+        if self.macd_position_check:
+            if average > procent_positiv:
+                self.label_where_macd_ansver.setText('MACD Overbough (Sell)')
+                macd_position_signal = 'Sell'
+            if average < procent_negativ:
+                self.label_where_macd_ansver.setText('MACD Oversold (Buy)')
+                macd_position_signal = 'Buy'
+            print('MACD ON')
+        else:
+            print('MACD OFF')
 
         if if_value_after_is_negative() and if_value_before_is_positive():
             self.label_macd_cross_ansver.setText('MACD Cross Down (Sell)')
@@ -575,7 +578,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if if_value_after_is_positive() and if_value_before_is_negative():
             self.label_macd_cross_ansver.setText('MACD Cross Up (Buy)')
-            macd_position_signal = 'Buy'
+            macd_cross_signal = 'Buy'
 
         if macd_tendetion(macd_value)[-1][0] < macd_tendetion(macd_value)[-1][-1]:
             self.label_macd_value_tendetion_ansver.setText('Value rising (Buy)')
@@ -657,6 +660,18 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.rsi_position_signal = rsi_position_signal
         self.rsi_tendetion_signal = rsi_tendetion_signal
 
+    # Функції для CheckBox (Use or not)
+
+    def check_boxes_if_you_use_signal(self):
+        if self.checkBox_where_is_macd.isChecked():
+            self.macd_position_check = True
+            print('MACD pratsiuye')
+        else:
+            self.macd_position_check = False
+            print('MACD nepratsiuye')
+
+    # Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"
+
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
         self.horizontalSlider_rsi.setValue(14)
@@ -672,7 +687,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.comboBox_bottom_line_price.setCurrentText('Low')
 
 
-# Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"
 if __name__ == '__main__':
     app = QApplication(sys.argv)
     myWin = MyWindow()

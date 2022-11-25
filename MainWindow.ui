@@ -59,6 +59,11 @@
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
             </property>
+            <widget class="QCheckBox" name="checkBox_where_is_macd">
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
             <widget class="QLabel" name="label_where_macd_question">
              <property name="text">
               <string>Where is MACD? - </string>
@@ -82,6 +87,11 @@
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
             </property>
+            <widget class="QCheckBox" name="checkBox_macd_cross">
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
             <widget class="QLabel" name="label_macd_cross_question">
              <property name="text">
               <string>MACD Cross? - </string>
@@ -105,6 +115,11 @@
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
             </property>
+            <widget class="QCheckBox" name="checkBox_macd_rissing_or_falling">
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
             <widget class="QLabel" name="label_macd_value_tendetion_question">
              <property name="text">
               <string>Are MACD values ​​rising or falling?-</string>
@@ -137,6 +152,11 @@
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
             </property>
+            <widget class="QCheckBox" name="checkBox_where_is_rsi">
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
             <widget class="QLabel" name="label_where_rsi_question">
              <property name="text">
               <string>Where is RSI?- </string>
@@ -160,6 +180,11 @@
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
             </property>
+            <widget class="QCheckBox" name="checkBox_rsi_value_rising_or_falling">
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
             <widget class="QLabel" name="label_rsi_values_tendetio_question">
              <property name="text">
               <string>Are RSI values rising or falling?- </string>
