@@ -46,10 +46,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.top_trend_line_use = True
         self.bottom_trend_line_use = True
         self.setupUi(self)
-        self.pushButton_test.clicked.connect(self.get_input_setting)
-        self.pushButton_test.clicked.connect(self.check_macd)
-        self.pushButton_test.clicked.connect(self.buy_or_sell_points)
-        self.pushButton_test.clicked.connect(self.check_rsi)
+
+        self.pushButton_test.clicked.connect(self.where_is_price)
+
+        # self.pushButton_test.clicked.connect(self.get_input_setting)
+        # self.pushButton_test.clicked.connect(self.check_macd)
+        # self.pushButton_test.clicked.connect(self.buy_or_sell_points)
+        # self.pushButton_test.clicked.connect(self.check_rsi)
 
         self.pushButton_show_graph.clicked.connect(self.get_input_setting)
         self.pushButton_show_graph.clicked.connect(self.add_line)
@@ -383,12 +386,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         max_coords = value
                 return max_coords
 
-            top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
-            top_line_end = get_max_y_coord(self.rmax()[1:])
+            self.top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
+            self.top_line_end = get_max_y_coord(self.rmax()[1:])
             x_top = len(self.df.values)
-            y_top = get_y_coord_max(top_line_start, top_line_end, x_top)
-            top_new_line_end = (x_top, y_top)
-            fplt.add_line(top_line_start, top_new_line_end)
+            y_top = get_y_coord_max(self.top_line_start, self.top_line_end, x_top)
+            self.top_new_line_end = (x_top, y_top)
+            fplt.add_line(self.top_line_start, self.top_new_line_end)
+            print('top start', self.top_line_start)
+            print('top new end', self.top_new_line_end)
             # fplt.add_line(top_line_end, (top_line_end[0], top_line_end[1]+10))
             # print(f'Координати верхньої лінії Start{top_line_start}, End{top_line_end}')
 
@@ -405,8 +410,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         min_coords = value
                 return min_coords
 
-            # Побудова верхньої лінії
-            # Побудова нижньої лінії
             bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
             bottom_line_end = get_min_y_coord(self.rmin()[1:])
             x_bottom = len(self.df.values)
@@ -414,8 +417,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             bottom_new_line_end = (x_bottom, y_bottom)
             fplt.add_line(bottom_line_start, bottom_new_line_end)
         fplt.show()
-
-    #   Побудова лінії тренду
 
     def check_macd(self):
         global if_value_after_is_negative
@@ -671,6 +672,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             print('MACD nepratsiuye')
 
     # Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"
+
+    def where_is_price(self):
+        x_top_diff = self.top_line_start[0] / self.top_new_line_end[0]
+        y_top_diff = self.top_line_start[1] / self.top_new_line_end[1]
+        diff_y_x = x_top_diff / y_top_diff
+
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
