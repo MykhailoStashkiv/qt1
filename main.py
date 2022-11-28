@@ -25,17 +25,16 @@ def price_choise(price_choise_text):
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
-        self.macd_position_check = None
-        self.marker = None
+        # Змінні які використовуються поза функціями в яких вони були створені
+        self.top_new_line_end = None
+        self.top_line_end = None
+        self.top_line_start = None
         self.proof_period_after_macd = None
         self.proof_period_before_macd = None
         self.period_rsi = None
         self.oversold = None
         self.overbought = None
         self.proof = None
-
-        self.main_macd_signal = None
-        self.main_rsi_signal = None
 
         self.price_choise_value_bottom = None
         self.price_choise_text_bottom = None
@@ -47,12 +46,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.bottom_trend_line_use = True
         self.setupUi(self)
 
-        self.pushButton_test.clicked.connect(self.where_is_price)
+        # self.pushButton_test.clicked.connect(self.where_is_price)
 
-        # self.pushButton_test.clicked.connect(self.get_input_setting)
-        # self.pushButton_test.clicked.connect(self.check_macd)
-        # self.pushButton_test.clicked.connect(self.buy_or_sell_points)
-        # self.pushButton_test.clicked.connect(self.check_rsi)
+        self.pushButton_test.clicked.connect(self.get_input_setting)
+        self.pushButton_test.clicked.connect(self.check_macd)
+        self.pushButton_test.clicked.connect(self.check_rsi)
+        self.pushButton_test.clicked.connect(self.where_is_rsi)
+        self.pushButton_test.clicked.connect(self.where_is_macd)
 
         self.pushButton_show_graph.clicked.connect(self.get_input_setting)
         self.pushButton_show_graph.clicked.connect(self.add_line)
@@ -71,7 +71,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
         self.checkBox_botto_trend_line.stateChanged.connect(self.if_use_bottom_line)
-        self.checkBox_where_is_macd.stateChanged.connect(self.check_boxes_if_you_use_signal)
         self.config = Config()
 
         revative_value_price = ['Open', 'Close', 'High', 'Low']
@@ -121,64 +120,15 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         # self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
 
-        self.rsi_tendetion_signal = 'Neutral'
-        self.rsi_position_signal = 'Neutral'
-        self.macd_tendetion_signal = 'Neutral'
-        self.macd_position_signal = 'Neutral'
-        self.macd_cross_signal = 'Neutral'
-
-    def buy_or_sell_points(self):
-        buy_points = 0
-        sell_points = 0
-        neutral_points = 0
-        if self.rsi_tendetion_signal == 'Buy':
-            buy_points += 1
-        if self.rsi_tendetion_signal == 'Sell':
-            sell_points += 1
-        if self.rsi_tendetion_signal == 'Neutral':
-            neutral_points += 1
-        if self.rsi_position_signal == 'Buy':
-            buy_points += 1
-        if self.rsi_position_signal == 'Sell':
-            sell_points += 1
-        if self.rsi_position_signal == 'Neutral':
-            neutral_points += 1
-        if self.macd_tendetion_signal == 'Buy':
-            buy_points += 1
-        if self.macd_tendetion_signal == 'Sell':
-            sell_points += 1
-        if self.macd_tendetion_signal == 'Neutral':
-            neutral_points += 1
-        if self.macd_position_signal == 'Buy':
-            buy_points += 1
-        if self.macd_position_signal == 'Sell':
-            sell_points += 1
-        if self.macd_position_signal == 'Neutral':
-            neutral_points += 1
-        if self.macd_cross_signal == 'Buy':
-            buy_points += 1
-        if self.macd_cross_signal == 'Sell':
-            sell_points += 1
-        if self.macd_cross_signal == 'Neutral':
-            neutral_points += 1
-
-        self.label_buy_points.setText(str(buy_points))
-        buy_str = str(('Buy points', buy_points, self.company_name))
-        self.textBrowser_message.append(buy_str)
-        self.label_sell_points.setText(str(sell_points))
-        sell_str = str(('Sell points', sell_points, self.company_name))
-        self.textBrowser_message.append(sell_str)
-        self.label_neutral_points.setText(str(neutral_points))
-        neutral_str = str(('Neutral points', neutral_points, self.company_name))
-        self.textBrowser_message.append(neutral_str)
-
     def cycle_mod(self):
-        # companies = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST', 'AVGO', 'AZN',
-        #  'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD', 'INTC', 'SBUX', 'SNY', 'INTU',
-        #  'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD', 'VRTX', 'REGN', 'CHTR', 'BKNG', 'MRNA',
-        #  'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO', 'MRK', 'NVO', 'PEP', 'GEN', 'ASML',
-        #  'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD', 'CSCO', 'DHR', 'NVS', 'TMUS', 'ACN', 'ABT',
-        #  'WFC', 'DIS', 'LIN']
+
+        # companies = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
+        # 'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD', 'INTC',
+        # 'SBUX', 'SNY', 'INTU', 'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD', 'VRTX', 'REGN',
+        # 'CHTR', 'BKNG', 'MRNA', 'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO', 'MRK',
+        # 'NVO', 'PEP', 'GEN', 'ASML', 'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD', 'CSCO',
+        # 'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
+
         f = open('settings.cfg', 'r')
         lines = f.readlines()
         company_lines = lines[4]
@@ -189,7 +139,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.company_name = i
             self.check_macd()
             self.check_rsi()
-            self.buy_or_sell_points()
         f.close()
 
     #    Змінні
@@ -259,13 +208,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.config.favorite_company_list.pop(index_item)
             self.config.update()
 
-    def relative_max_func(self, size, price_choise_value):
+    def relative_max_func(self, size, price_choise):
 
         def get_price_list():
             max_list = list()
             list_size = len(self.df.index)
             for i_max in range(list_size):
-                max_list.append(self.df.values[i_max][price_choise_value])
+                max_list.append(self.df.values[i_max][price_choise])
             return max_list
 
         amax = []
@@ -437,6 +386,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         for i in macd_list:
             macd_value.append(i[1])
 
+
         size = self.horizontalSlider_macd.value()
         proof_a_macd_trend_before = self.proof_period_before_macd
 
@@ -445,30 +395,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         find_plus_value = []
         find_plus_index = []
-
-        # Функція пошуку тенденції для значень  MACD
-        def macd_tendetion(points):
-            res = list()
-
-            tmp = list()
-            prev = points[0]
-            direction = ''
-            for curr in points[1:]:
-                tmp.append(prev)
-                if not direction:
-                    direction = 'up' if curr > prev else 'down'
-
-                if direction == 'up' and curr < prev or direction == 'down' and curr > prev:
-                    direction = (lambda d: 'down' if d == 'up' else 'up')(direction)
-                    res.append(tmp)
-                    tmp = list()
-                    tmp.append(prev)
-
-                prev = curr
-
-            tmp.append(prev)
-            res.append(tmp)
-            return res
 
         # 1 Функція пошуку позитивного числа після якого ряд негативних чисел
 
@@ -489,11 +415,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
         try:
             def if_value_after_is_negative():
-                print(macd_value)
-                marker = True
+                marker = False
                 for m in macd_value[find_plus_index[-1] + 1:]:
                     if m > 0:
-                        marker = False
+                        marker = 'TRUE, After value is negative'
                 return marker
         except:
             self.textBrowser_log.append('Error function: if_value_after_is_negative List too short')
@@ -501,7 +426,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # 3 Функція перевірки Чи ряд чисел ДО також є позитивним
 
         def if_value_before_is_positive():
-            marker = True
+            marker = 'True, Before value is positive'
             n_value = find_plus_index[-1]
             for m in range(proof_a_macd_trend_before + 1):
                 if macd_value[n_value - m] < 0:
@@ -526,7 +451,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         #  5 Функція перевірки чи ряд чисел ПІСЛЯ є позитивний
 
         def if_value_after_is_positive():
-            marker = True
+            marker = 'True, After value is positive'
             for m in macd_value[find_minus_index[-1] + 1:]:
                 if m < 0:
                     marker = False
@@ -535,7 +460,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # 6 Функція перевірки чи числа ДО також є негативними
 
         def if_value_before_is_negative():
-            marker = True
+            marker = 'True, Before value is negative'
             n_n = find_minus_index[-1]
             for m in range(proof_a_macd_trend_before + 1):
                 if macd_value[n_n - m] > 0:
@@ -551,47 +476,33 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         procent_negativ = self.oversold * average_min / 100
         procent_positiv = self.overbought * average_max / 100
 
-        # Функція перевірки положення ліній
+        # 0
+        return macd_value, average, procent_negativ, procent_positiv
 
-        # Перевірки
-        self.label_macd_cross_ansver.setText('Neutral')
-        self.label_macd_value_tendetion_ansver.setText('Neutral')
-        self.label_where_macd_ansver.setText('Netural')
+    def where_is_macd(self):
+        # Resel label
+        self.label_macd_value_tendetion_ansver.setText('')
 
-        macd_position_signal = 'Neutral'
-        macd_cross_signal = 'Neutral'
-        self.macd_position_check = True
+        macd_value = self.check_macd()[0]
+        average_macd_value = self.check_macd()[1]
+        procent_negative = self.check_macd()[2]
+        procent_positive = self.check_macd()[3]
 
-        if self.macd_position_check:
-            if average > procent_positiv:
-                self.label_where_macd_ansver.setText('MACD Overbough (Sell)')
-                macd_position_signal = 'Sell'
-            if average < procent_negativ:
-                self.label_where_macd_ansver.setText('MACD Oversold (Buy)')
-                macd_position_signal = 'Buy'
-            print('MACD ON')
+        # MACD Tendetion
+        if self.tendetion(macd_value)[-1][0] > self.tendetion(macd_value)[-1][-1]:
+            self.label_macd_value_tendetion_ansver.setText('Value MACD falling')
         else:
-            print('MACD OFF')
+            self.label_macd_value_tendetion_ansver.setText('Value MACD rising')
 
-        if if_value_after_is_negative() and if_value_before_is_positive():
-            self.label_macd_cross_ansver.setText('MACD Cross Down (Sell)')
-            macd_cross_signal = 'Sell'
+        # MACD Oversold or overbought zone
+        if average_macd_value > procent_positive:
+            self.label_where_macd_ansver.setText('MACD overbought')
+        if average_macd_value < procent_negative:
+            self.label_where_macd_ansver.setText('MACD oversold')
 
-        if if_value_after_is_positive() and if_value_before_is_negative():
-            self.label_macd_cross_ansver.setText('MACD Cross Up (Buy)')
-            macd_cross_signal = 'Buy'
+        # MACD Cross?
 
-        if macd_tendetion(macd_value)[-1][0] < macd_tendetion(macd_value)[-1][-1]:
-            self.label_macd_value_tendetion_ansver.setText('Value rising (Buy)')
-            macd_tendetion_signal = 'Buy'
-        else:
-            self.label_macd_value_tendetion_ansver.setText('Value falling (Sell)')
-            macd_tendetion_signal = 'Sell'
 
-        self.macd_position_signal = macd_position_signal
-        self.macd_tendetion_signal = macd_tendetion_signal
-        self.macd_cross_signal = macd_cross_signal
-        #     Функція узагальнення інформації
 
     def check_rsi(self):
         diff = self.df.Close.diff().values
@@ -613,71 +524,54 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         rs = gains / losses
         rsi = (100 - (100 / (1 + rs[-1])))
         list_rsi = (100 - (100 / (1 + rs[-self.proof_period_before_macd:])))
+        return rsi, list_rsi
 
         # Функція знаходження тенденції RSI значень
-        def rsi_tendetion(points):
-            res = list()
 
-            tmp = list()
-            prev = points[0]
-            direction = ''
-            for curr in points[1:]:
-                tmp.append(prev)
-                if not direction:
-                    direction = 'up' if curr > prev else 'down'
+    def tendetion(self, points):
+        res = list()
 
-                if direction == 'up' and curr < prev or direction == 'down' and curr > prev:
-                    direction = (lambda d: 'down' if d == 'up' else 'up')(direction)
-                    res.append(tmp)
-                    tmp = list()
-                    tmp.append(prev)
-
-                prev = curr
-
+        tmp = list()
+        prev = points[0]
+        direction = ''
+        for curr in points[1:]:
             tmp.append(prev)
-            res.append(tmp)
-            return res
+            if not direction:
+                direction = 'up' if curr > prev else 'down'
 
-        # Перевірки
-        rsi_position_signal = 'Neutral'
+            if direction == 'up' and curr < prev or direction == 'down' and curr > prev:
+                direction = (lambda d: 'down' if d == 'up' else 'up')(direction)
+                res.append(tmp)
+                tmp = list()
+                tmp.append(prev)
 
-        self.label_where_rsi_ansver.setText('Neutral')
+            prev = curr
+
+        tmp.append(prev)
+        res.append(tmp)
+        return res
+
+    def where_is_rsi(self):
+        # reset label text
+
         self.label_tendetion_rsi_ansver.setText('Neutral')
+        self.label_where_rsi_ansver.setText('Neutral')
 
-        if rsi_tendetion(list_rsi)[-1][0] < rsi_tendetion(list_rsi)[-1][-1]:
-            self.label_tendetion_rsi_ansver.setText('RSI Value rising (Buy)')
-            rsi_tendetion_signal = 'Buy'
+        points = self.check_rsi()[1]
+
+        # Check of values
+
+        if self.check_rsi()[0] > self.overbought:
+            self.label_where_rsi_ansver.setText('RSI overbought')
+
+        if self.check_rsi()[0] < self.oversold:
+            print(self.oversold)
+            self.label_where_rsi_ansver.setText('RSI oversold')
+
+        if self.tendetion(points)[-1][0] > self.tendetion(points)[-1][-1]:
+            self.label_tendetion_rsi_ansver.setText('Value RSI falling')
         else:
-            self.label_tendetion_rsi_ansver.setText('RSI Value falling (Sell)')
-            rsi_tendetion_signal = 'Sell'
-
-        if rsi > self.overbought:
-            self.label_where_rsi_ansver.setText('RSI in Overbought zone (Sell)')
-            rsi_position_signal = 'Sell'
-        if rsi < self.oversold:
-            self.label_where_rsi_ansver.setText('RSI in Oversold zone (Buy)')
-            rsi_position_signal = 'Buy'
-
-        self.rsi_position_signal = rsi_position_signal
-        self.rsi_tendetion_signal = rsi_tendetion_signal
-
-    # Функції для CheckBox (Use or not)
-
-    def check_boxes_if_you_use_signal(self):
-        if self.checkBox_where_is_macd.isChecked():
-            self.macd_position_check = True
-            print('MACD pratsiuye')
-        else:
-            self.macd_position_check = False
-            print('MACD nepratsiuye')
-
-    # Функція для перевірки. Чи досягає ціна лінії тренду \ Чи знаходиться ціна в "Зоні лінії тренду"
-
-    def where_is_price(self):
-        x_top_diff = self.top_line_start[0] / self.top_new_line_end[0]
-        y_top_diff = self.top_line_start[1] / self.top_new_line_end[1]
-        diff_y_x = x_top_diff / y_top_diff
-
+            self.label_tendetion_rsi_ansver.setText('Value RSI rising')
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
