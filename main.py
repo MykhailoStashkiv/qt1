@@ -22,6 +22,30 @@ def price_choise(price_choise_text):
     return price_choise_value
 
 
+def tendetion(points):
+    res = list()
+
+    tmp = list()
+    prev = points[0]
+    direction = ''
+    for curr in points[1:]:
+        tmp.append(prev)
+        if not direction:
+            direction = 'up' if curr > prev else 'down'
+
+        if direction == 'up' and curr < prev or direction == 'down' and curr > prev:
+            direction = (lambda d: 'down' if d == 'up' else 'up')(direction)
+            res.append(tmp)
+            tmp = list()
+            tmp.append(prev)
+
+        prev = curr
+
+    tmp.append(prev)
+    res.append(tmp)
+    return res
+
+
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
@@ -52,7 +76,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_test.clicked.connect(self.check_macd)
         self.pushButton_test.clicked.connect(self.check_rsi)
         self.pushButton_test.clicked.connect(self.where_is_rsi)
-        self.pushButton_test.clicked.connect(self.where_is_macd)
+        self.pushButton_test.clicked.connect(self.find_point_in_line)
 
         self.pushButton_show_graph.clicked.connect(self.get_input_setting)
         self.pushButton_show_graph.clicked.connect(self.add_line)
@@ -67,6 +91,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.horizontalSlider_macd.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_rsi.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_macd_before.valueChanged.connect(self.slider_value_set_text)
+        self.horizontalSlider_when_macd_cross.valueChanged.connect(self.slider_value_set_text)
 
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
@@ -177,11 +202,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         bottom = str(self.horizontalSlider_bottom_line.value())
         rsi = str(self.horizontalSlider_rsi.value())
         before = str(self.horizontalSlider_macd_before.value())
+        range_of_find = str(self.horizontalSlider_when_macd_cross.value())
         self.label_top_line.setText(top + ' Candles')
         self.label_bottom_line.setText(bottom + ' Candles')
-        self.label_macd_slider.setText(macd_proof + ' Period')
+        self.label_macd_slider.setText(macd_proof + ' Period (Range of search. Like plus after minus)')
         self.label_rsi.setText(rsi + ' Period')
         self.label_before.setText('Proof priod "Before" ' + before)
+        self.label_9.setText(range_of_find + ' Range of search (When MACD Cross)')
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
@@ -368,10 +395,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.show()
 
     def check_macd(self):
-        global if_value_after_is_negative
         one_ema = self.spinBox_macd_12ema.value()
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
+        when_macd_cross = self.horizontalSlider_when_macd_cross.value()
         df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
@@ -385,7 +412,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             macd_list.append((i, df['macd_diff'].values[i]))
         for i in macd_list:
             macd_value.append(i[1])
-
 
         size = self.horizontalSlider_macd.value()
         proof_a_macd_trend_before = self.proof_period_before_macd
@@ -413,20 +439,17 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 find_plus_index.append(i)
 
         # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
-        try:
-            def if_value_after_is_negative():
-                marker = False
-                for m in macd_value[find_plus_index[-1] + 1:]:
-                    if m > 0:
-                        marker = 'TRUE, After value is negative'
-                return marker
-        except:
-            self.textBrowser_log.append('Error function: if_value_after_is_negative List too short')
+        def if_value_after_is_negative():
+            marker = True
+            for m in macd_value[find_plus_index[-1] + 1:]:
+                if m > 0:
+                    marker = False
+            return marker
 
         # 3 Функція перевірки Чи ряд чисел ДО також є позитивним
 
         def if_value_before_is_positive():
-            marker = 'True, Before value is positive'
+            marker = True
             n_value = find_plus_index[-1]
             for m in range(proof_a_macd_trend_before + 1):
                 if macd_value[n_value - m] < 0:
@@ -451,7 +474,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         #  5 Функція перевірки чи ряд чисел ПІСЛЯ є позитивний
 
         def if_value_after_is_positive():
-            marker = 'True, After value is positive'
+            marker = True
             for m in macd_value[find_minus_index[-1] + 1:]:
                 if m < 0:
                     marker = False
@@ -460,7 +483,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # 6 Функція перевірки чи числа ДО також є негативними
 
         def if_value_before_is_negative():
-            marker = 'True, Before value is negative'
+            marker = True
             n_n = find_minus_index[-1]
             for m in range(proof_a_macd_trend_before + 1):
                 if macd_value[n_n - m] > 0:
@@ -470,39 +493,53 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         #     Де MACD і Signal line?
 
         average = (macd[-1] + signal[-1]) / 2
+
         average_min = (min(macd) + min(signal)) / 2
         average_max = (max(macd) + max(macd)) / 2
 
         procent_negativ = self.oversold * average_min / 100
         procent_positiv = self.overbought * average_max / 100
 
-        # 0
-        return macd_value, average, procent_negativ, procent_positiv
-
-    def where_is_macd(self):
         # Resel label
-        self.label_macd_value_tendetion_ansver.setText('')
-
-        macd_value = self.check_macd()[0]
-        average_macd_value = self.check_macd()[1]
-        procent_negative = self.check_macd()[2]
-        procent_positive = self.check_macd()[3]
+        self.label_macd_value_tendetion_ansver.setText('Neutral')
+        self.label_where_macd_ansver.setText('Neutral')
+        self.label_macd_cross_ansver.setText('Neutral')
 
         # MACD Tendetion
-        if self.tendetion(macd_value)[-1][0] > self.tendetion(macd_value)[-1][-1]:
+        if tendetion(macd_value)[-1][0] > tendetion(macd_value)[-1][-1]:
             self.label_macd_value_tendetion_ansver.setText('Value MACD falling')
         else:
             self.label_macd_value_tendetion_ansver.setText('Value MACD rising')
 
         # MACD Oversold or overbought zone
-        if average_macd_value > procent_positive:
+        if average > procent_positiv:
             self.label_where_macd_ansver.setText('MACD overbought')
-        if average_macd_value < procent_negative:
+        if average < procent_negativ:
             self.label_where_macd_ansver.setText('MACD oversold')
 
         # MACD Cross?
+        print(macd_value)
+        print(find_plus_index)
+        print(find_plus_value)
+        print(find_minus_index)
+        print(find_minus_value)
 
+        diff_plus = len(macd_value) - find_plus_index[-1]
+        diff_minus = len(macd_value) - find_minus_index[-1]
+        print(diff_minus)
+        print(diff_plus)
 
+        if find_plus_index[-1] < find_minus_index[-1]:
+            print('diff plus <= when macd cross')
+            if if_value_after_is_negative() and if_value_before_is_positive():
+                print('After negative, before positive')
+                self.label_macd_cross_ansver.setText('MACD Croos Down')
+
+        if find_plus_index[-1] > find_minus_index[-1]:
+            print('diff minus <= when macd cross')
+            if if_value_after_is_positive() and if_value_before_is_negative() and diff_plus <= when_macd_cross:
+                self.label_macd_cross_ansver.setText('MACD Croos Up')
+                print('After positive, before negative')
 
     def check_rsi(self):
         diff = self.df.Close.diff().values
@@ -528,29 +565,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         # Функція знаходження тенденції RSI значень
 
-    def tendetion(self, points):
-        res = list()
-
-        tmp = list()
-        prev = points[0]
-        direction = ''
-        for curr in points[1:]:
-            tmp.append(prev)
-            if not direction:
-                direction = 'up' if curr > prev else 'down'
-
-            if direction == 'up' and curr < prev or direction == 'down' and curr > prev:
-                direction = (lambda d: 'down' if d == 'up' else 'up')(direction)
-                res.append(tmp)
-                tmp = list()
-                tmp.append(prev)
-
-            prev = curr
-
-        tmp.append(prev)
-        res.append(tmp)
-        return res
-
     def where_is_rsi(self):
         # reset label text
 
@@ -568,10 +582,39 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             print(self.oversold)
             self.label_where_rsi_ansver.setText('RSI oversold')
 
-        if self.tendetion(points)[-1][0] > self.tendetion(points)[-1][-1]:
+        if tendetion(points)[-1][0] > tendetion(points)[-1][-1]:
             self.label_tendetion_rsi_ansver.setText('Value RSI falling')
         else:
             self.label_tendetion_rsi_ansver.setText('Value RSI rising')
+
+    def find_point_in_line(self):
+        x_start = 23
+        # x_start = self.top_line_start[0]
+        y_start = 396
+        # y_start = self.top_line_start[1]
+        x_end = 86
+        # x_end = self.top_line_end[0]
+        y_end = 396
+        # y_end = self.top_line_end[1]
+        diff_x = x_end - x_start
+        diff_y = y_end - y_start
+        step_1 = diff_x * abs(y_start)
+        step_2 = x_start * abs(diff_y)
+        value_1 = y_start - y_end
+        value_2 = x_start - x_end
+        # print(x_start, 'X start')
+        # print(x_end, 'X end')
+        # print(y_start, 'Y start')
+        # print(y_end, 'Y end')
+        # print(diff_x, 'X Diff')
+        # print(diff_y, 'Y diff')
+        # print(step_1 + step_2)
+        result = (step_1 + step_2)
+        print(result)
+        print(abs(value_1) * 26 + abs(value_2) * 397)
+
+        # 18x + 63y = 25362
+
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)

@@ -575,16 +575,33 @@
         </property>
         <layout class="QVBoxLayout" name="verticalLayout_8">
          <item>
+          <widget class="QLabel" name="label_9">
+           <property name="text">
+            <string>Range of search (When MACD Cross)</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="horizontalSlider_when_macd_cross">
+           <property name="value">
+            <number>10</number>
+           </property>
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="QLabel" name="label_macd_slider">
            <property name="text">
-            <string>Range of analysis</string>
+            <string>Range of search (Like plus after minus)</string>
            </property>
           </widget>
          </item>
          <item>
           <widget class="QSlider" name="horizontalSlider_macd">
            <property name="value">
-            <number>10</number>
+            <number>0</number>
            </property>
            <property name="orientation">
             <enum>Qt::Horizontal</enum>
@@ -601,7 +618,7 @@
          <item>
           <widget class="QSlider" name="horizontalSlider_macd_before">
            <property name="value">
-            <number>5</number>
+            <number>0</number>
            </property>
            <property name="orientation">
             <enum>Qt::Horizontal</enum>
