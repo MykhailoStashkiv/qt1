@@ -50,6 +50,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
         # Змінні які використовуються поза функціями в яких вони були створені
+        self.range_line = None
+        self.bottom_new_line_end = None
+        self.bottom_line_end = None
+        self.bottom_line_start = None
         self.top_new_line_end = None
         self.top_line_end = None
         self.top_line_start = None
@@ -78,8 +82,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_test.clicked.connect(self.where_is_rsi)
         self.pushButton_test.clicked.connect(self.find_point_in_line)
 
+        self.pushButton_show_graph.clicked.connect(fplt.close)
         self.pushButton_show_graph.clicked.connect(self.get_input_setting)
         self.pushButton_show_graph.clicked.connect(self.add_line)
+        self.pushButton_show_graph.clicked.connect(fplt.show)
 
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
@@ -92,6 +98,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.horizontalSlider_rsi.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_macd_before.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_when_macd_cross.valueChanged.connect(self.slider_value_set_text)
+        self.horizontalSlider_range_line.valueChanged.connect(self.slider_value_set_text)
 
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
@@ -185,6 +192,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.period_rsi = self.horizontalSlider_rsi.value()
         self.proof_period_before_macd = self.horizontalSlider_macd_before.value()
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        self.range_line = self.horizontalSlider_range_line.value()
 
     def rmax(self):
         return self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
@@ -203,12 +211,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         rsi = str(self.horizontalSlider_rsi.value())
         before = str(self.horizontalSlider_macd_before.value())
         range_of_find = str(self.horizontalSlider_when_macd_cross.value())
+        range_line = str(self.horizontalSlider_range_line.value())
         self.label_top_line.setText(top + ' Candles')
         self.label_bottom_line.setText(bottom + ' Candles')
         self.label_macd_slider.setText(macd_proof + ' Period (Range of search. Like plus after minus)')
         self.label_rsi.setText(rsi + ' Period')
         self.label_before.setText('Proof priod "Before" ' + before)
         self.label_9.setText(range_of_find + ' Range of search (When MACD Cross)')
+        self.label_range_line.setText('Range line: ' + range_line)
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
@@ -368,8 +378,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             y_top = get_y_coord_max(self.top_line_start, self.top_line_end, x_top)
             self.top_new_line_end = (x_top, y_top)
             fplt.add_line(self.top_line_start, self.top_new_line_end)
-            print('top start', self.top_line_start)
-            print('top new end', self.top_new_line_end)
+            # print('top start', self.top_line_start)
+            # print('top new end', self.top_new_line_end)
             # fplt.add_line(top_line_end, (top_line_end[0], top_line_end[1]+10))
             # print(f'Координати верхньої лінії Start{top_line_start}, End{top_line_end}')
 
@@ -386,13 +396,58 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         min_coords = value
                 return min_coords
 
-            bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
-            bottom_line_end = get_min_y_coord(self.rmin()[1:])
+            self.bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
+            self.bottom_line_end = get_min_y_coord(self.rmin()[1:])
             x_bottom = len(self.df.values)
-            y_bottom = get_y_coord_min(bottom_line_start, bottom_line_end, x_bottom)
-            bottom_new_line_end = (x_bottom, y_bottom)
-            fplt.add_line(bottom_line_start, bottom_new_line_end)
-        fplt.show()
+            y_bottom = get_y_coord_min(self.bottom_line_start, self.bottom_line_end, x_bottom)
+            self.bottom_new_line_end = (x_bottom, y_bottom)
+            fplt.add_line(self.bottom_line_start, self.bottom_new_line_end)
+
+    # Функція рахує кооридинати без показу графіку
+
+    def lines(self):
+        # top
+        def get_y_coord_max(a, b, x):
+            m_data = (a[1] - b[1]) / (a[0] - b[0])
+            y = m_data * (x - a[0]) + a[1]
+            return y
+
+        def get_max_y_coord(values):
+            max_coords = (0, 0)
+            for value in values:
+                if value[1] > max_coords[1]:
+                    max_coords = value
+            return max_coords
+
+        self.top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
+        self.top_line_end = get_max_y_coord(self.rmax()[1:])
+        x_top = len(self.df.values)
+        y_top = get_y_coord_max(self.top_line_start, self.top_line_end, x_top)
+        self.top_new_line_end = (x_top, y_top)
+        # Bottom
+        if self.bottom_trend_line_use:
+            def get_y_coord_min(a, b, x):
+                m_point = (a[1] - b[1]) / (a[0] - b[0])
+                y = m_point * (x - a[0]) + a[1]
+                return y
+
+            def get_min_y_coord(values):
+                min_coords = (0, 0)
+                for value in values:
+                    if value[1] > min_coords[1]:
+                        min_coords = value
+                return min_coords
+
+            self.bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
+            self.bottom_line_end = get_min_y_coord(self.rmin()[1:])
+            x_bottom = len(self.df.values)
+            y_bottom = get_y_coord_min(self.bottom_line_start, self.bottom_line_end, x_bottom)
+            self.bottom_new_line_end = (x_bottom, y_bottom)
+
+        # print('Top start', self.top_line_start)
+        # print('Top end', self.top_new_line_end)
+        # print('bot start', self.bottom_line_start)
+        # print('bot end', self.bottom_new_line_end)
 
     def check_macd(self):
         one_ema = self.spinBox_macd_12ema.value()
@@ -518,28 +573,28 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_where_macd_ansver.setText('MACD oversold')
 
         # MACD Cross?
-        print(macd_value)
-        print(find_plus_index)
-        print(find_plus_value)
-        print(find_minus_index)
-        print(find_minus_value)
+        # print(macd_value)
+        # print(find_plus_index)
+        # print(find_plus_value)
+        # print(find_minus_index)
+        # print(find_minus_value)
 
         diff_plus = len(macd_value) - find_plus_index[-1]
         diff_minus = len(macd_value) - find_minus_index[-1]
-        print(diff_minus)
-        print(diff_plus)
+        # print(diff_minus)
+        # print(diff_plus)
 
         if find_plus_index[-1] < find_minus_index[-1]:
-            print('diff plus <= when macd cross')
+            # print('diff plus <= when macd cross')
             if if_value_after_is_negative() and if_value_before_is_positive():
-                print('After negative, before positive')
-                self.label_macd_cross_ansver.setText('MACD Croos Down')
+                # print('After negative, before positive')
+                self.label_macd_cross_ansver.setText('MACD Cross Down')
 
         if find_plus_index[-1] > find_minus_index[-1]:
-            print('diff minus <= when macd cross')
+            # print('diff minus <= when macd cross')
             if if_value_after_is_positive() and if_value_before_is_negative() and diff_plus <= when_macd_cross:
-                self.label_macd_cross_ansver.setText('MACD Croos Up')
-                print('After positive, before negative')
+                self.label_macd_cross_ansver.setText('MACD Cross Up')
+                # print('After positive, before negative')
 
     def check_rsi(self):
         diff = self.df.Close.diff().values
@@ -579,7 +634,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_where_rsi_ansver.setText('RSI overbought')
 
         if self.check_rsi()[0] < self.oversold:
-            print(self.oversold)
+            # print(self.oversold)
             self.label_where_rsi_ansver.setText('RSI oversold')
 
         if tendetion(points)[-1][0] > tendetion(points)[-1][-1]:
@@ -588,33 +643,30 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_tendetion_rsi_ansver.setText('Value RSI rising')
 
     def find_point_in_line(self):
-        x_start = 23
-        # x_start = self.top_line_start[0]
-        y_start = 396
-        # y_start = self.top_line_start[1]
-        x_end = 86
-        # x_end = self.top_line_end[0]
-        y_end = 396
-        # y_end = self.top_line_end[1]
-        diff_x = x_end - x_start
-        diff_y = y_end - y_start
-        step_1 = diff_x * abs(y_start)
-        step_2 = x_start * abs(diff_y)
-        value_1 = y_start - y_end
-        value_2 = x_start - x_end
-        # print(x_start, 'X start')
-        # print(x_end, 'X end')
-        # print(y_start, 'Y start')
-        # print(y_end, 'Y end')
-        # print(diff_x, 'X Diff')
-        # print(diff_y, 'Y diff')
-        # print(step_1 + step_2)
-        result = (step_1 + step_2)
-        print(result)
-        print(abs(value_1) * 26 + abs(value_2) * 397)
+        # Reset label
+        self.label_price_near_ansver.setText('Neutral')
 
-        # 18x + 63y = 25362
+        range_line = self.range_line
+        self.lines()
+        print('last price', self.df.Close[-1])
+        print('top line', self.top_new_line_end[1])
+        print('bottom line', self.bottom_new_line_end[1])
+        procent_for_top_line = self.df.Close[-1] * 100 / self.top_new_line_end[1]
+        top_diff_procent = 100 - procent_for_top_line
+        procent_for_bottom_line = self.bottom_new_line_end[1] * 100 / self.df.Close[-1]
+        bottom_diff_procent = 100 - procent_for_bottom_line
+        print('Top procent', top_diff_procent)
+        print('Bottom procent', bottom_diff_procent)
 
+        if range_line >= top_diff_procent >= 0 and top_diff_procent < bottom_diff_procent:
+            self.label_price_near_ansver.setText('Price near Line of resistance')
+        if range_line >= bottom_diff_procent >= 0 and bottom_diff_procent < top_diff_procent:
+            self.label_price_near_ansver.setText('Price near Bottom line')
+
+        if top_diff_procent < 0 and abs(top_diff_procent) < range_line:
+            self.label_price_near_ansver.setText('Above the resistance line (UP)')
+        if bottom_diff_procent < 0 and abs(bottom_diff_procent) < range_line:
+            self.label_price_near_ansver.setText('Below the support line (DOWN)')
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)

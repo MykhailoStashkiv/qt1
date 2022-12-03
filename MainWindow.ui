@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>809</width>
-    <height>688</height>
+    <height>693</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -191,6 +191,43 @@
              </property>
             </widget>
             <widget class="QLabel" name="label_tendetion_rsi_ansver">
+             <property name="font">
+              <font>
+               <weight>75</weight>
+               <bold>true</bold>
+              </font>
+             </property>
+             <property name="text">
+              <string>No data</string>
+             </property>
+            </widget>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <widget class="QGroupBox" name="groupBox_16">
+         <property name="title">
+          <string>Line signal</string>
+         </property>
+         <layout class="QVBoxLayout" name="verticalLayout_14">
+          <item>
+           <widget class="QSplitter" name="splitter_9">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <widget class="QCheckBox" name="checkBox">
+             <property name="text">
+              <string/>
+             </property>
+            </widget>
+            <widget class="QLabel" name="label_price_near_question">
+             <property name="text">
+              <string>Price near the line?</string>
+             </property>
+            </widget>
+            <widget class="QLabel" name="label_price_near_ansver">
              <property name="font">
               <font>
                <weight>75</weight>
@@ -422,9 +459,29 @@
         </property>
         <layout class="QVBoxLayout" name="verticalLayout_7">
          <item>
+          <widget class="QLabel" name="label_range_line">
+           <property name="text">
+            <string>Range line:</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="horizontalSlider_range_line">
+           <property name="maximum">
+            <number>30</number>
+           </property>
+           <property name="value">
+            <number>20</number>
+           </property>
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="QGroupBox" name="groupBox_4">
            <property name="title">
-            <string>Top line settings</string>
+            <string>Line of resistance</string>
            </property>
            <layout class="QVBoxLayout" name="verticalLayout_4">
             <item>
@@ -450,7 +507,7 @@
          <item>
           <widget class="QGroupBox" name="groupBox_7">
            <property name="title">
-            <string>Bottom line settings</string>
+            <string>Support line</string>
            </property>
            <layout class="QVBoxLayout" name="verticalLayout_5">
             <item>
@@ -488,7 +545,7 @@
          <item>
           <widget class="QCheckBox" name="checkBox_top_trend_line">
            <property name="text">
-            <string>Top line</string>
+            <string>Line of resistance</string>
            </property>
            <property name="checkable">
             <bool>true</bool>
@@ -501,7 +558,7 @@
          <item>
           <widget class="QCheckBox" name="checkBox_botto_trend_line">
            <property name="text">
-            <string>Bottom line</string>
+            <string>Support line</string>
            </property>
            <property name="checked">
             <bool>true</bool>
