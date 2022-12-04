@@ -644,6 +644,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def find_point_in_line(self):
         self.lines()
+
+        y_price_list = []
+        x_date_list = []
+
         top_x_start = self.top_line_start[0]
         top_y_start = self.top_line_start[1]
         top_x_end = self.top_new_line_end[0]
@@ -655,13 +659,28 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_step_2 = top_x_start * abs(top_diff_y)
         top_value_1 = top_y_start - top_y_end
         top_value_2 = top_x_start - top_x_end
-        y_price_list = []
-        x_date_list = []
+
         top_line_distance_diff = []
-        tuch_line_range = 200
-        proof_range = 5
-        value_near_top_line = []
-        marker_bounced_top_line = True
+        top_procent_value_near_line = []
+        top_marker_bounced_line = True
+        top_line_procent_diff = []
+
+        bottom_x_start = self.top_line_start[0]
+        bottom_y_start = self.bottom_line_start[1]
+        bottom_x_end = self.bottom_new_line_end[0]
+        bottom_y_end = self.bottom_new_line_end[1]
+
+        bottom_diff_x = bottom_x_end - bottom_x_start
+        bottom_diff_y = bottom_y_end - bottom_y_start
+        bottom_step_1 = bottom_diff_x * abs(bottom_y_start)
+        bottom_step_2 = bottom_x_start * abs(bottom_diff_y)
+        bottom_value_1 = bottom_y_start - bottom_y_end
+        bottom_value_2 = bottom_x_start - bottom_x_end
+
+        bottom_line_distance_diff = []
+        bottom_procent_value_near_line = []
+        bottom_marker_bounced_line = True
+        bottom_line_procent_diff = []
 
         # Reset label
 
@@ -690,32 +709,63 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             y_find = self.df.Close[- i]
             # y_find = self.df.Close[-1]
             top_result = (top_step_1 + top_step_2)
-            # Значення росте. Якщо ціна ближче до лінії, значення збільшується, по не стане 0. 0 і менше означає перетин
+            bottom_result = (bottom_step_1 + bottom_step_2)
+            # Значення росте. Якщо ціна ближче до лінії, значення збільшується, поки не стане 0. 0 і менше означає
+            # перетин
+
             top_result_for_top_line = (abs(top_value_1) * x_find + abs(top_value_2) * y_find)
+            bottom_resulr_for_bottom_line = (abs(bottom_value_1) * x_find + abs(bottom_value_2) * y_find)
             y_price_list.append(y_find)
             x_date_list.append(x_find)
             top_line_distance_diff.append(top_result - top_result_for_top_line)
+            top_line_procent_diff.append(100 - (top_result_for_top_line * 100 / top_result))
 
-        for i in top_line_distance_diff:
-            if 0 < i < tuch_line_range:
-                value_near_top_line.append(i)
+            bottom_line_distance_diff.append(bottom_result - bottom_resulr_for_bottom_line)
+            bottom_line_procent_diff.append(100 - (bottom_resulr_for_bottom_line * 100 / bottom_result))
+
+        # Чи відсоток є додатнім, та вписується у діапазон
+
+        for i in top_line_procent_diff:
+            if 0 < i < range_line:
+                top_procent_value_near_line.append(i)
             else:
-                marker_bounced_top_line = False
+                top_marker_bounced_line = False
+
+        # Чи відсоток є відє'ним, та вписується у діапазон
+
+        for i in bottom_line_procent_diff:
+            # print(abs(i))
+            if 0 > i and abs(i) <= range_line:
+                bottom_procent_value_near_line.append(i)
+            else:
+                bottom_marker_bounced_line = False
+
 
         # Ціна відбилась від лінії опору
 
-        for i in value_near_top_line:
-            if top_line_distance_diff.index(i) <= proof_range:
-                for i_q in range(top_line_distance_diff.index(i)):
+        for i in top_procent_value_near_line:
+            if top_line_procent_diff.index(i) <= range_line:
+                for i_q in range(top_line_procent_diff.index(i)):
 
-                    if top_line_distance_diff[top_line_distance_diff.index(i) - i_q] < \
-                            top_line_distance_diff[top_line_distance_diff.index(i) - (i_q + 1)]:
-                        print(top_line_distance_diff[top_line_distance_diff.index(i) - (i_q + 1)])
+                    if top_line_procent_diff[top_line_procent_diff.index(i) - i_q] < \
+                            top_line_procent_diff[top_line_procent_diff.index(i) - (i_q + 1)]:
+                        top_marker_bounced_line = True
                     else:
-                        marker_bounced_top_line = False
+                        top_marker_bounced_line = False
                         break
 
-        print(top_line_distance_diff)
+        for i in bottom_procent_value_near_line:
+            if bottom_line_procent_diff.index(i) <= range_line:
+                for i_q in range(bottom_line_procent_diff.index(i)):
+
+                    if bottom_line_procent_diff[bottom_line_procent_diff.index(i) - i_q] < \
+                            bottom_line_procent_diff[bottom_line_procent_diff.index(i) - (i_q + 1)]:
+                        bottom_marker_bounced_line = True
+                    else:
+                        bottom_marker_bounced_line = False
+                        break
+
+        print('Весь список', bottom_procent_value_near_line)
 
         # Перевірки
 
@@ -729,8 +779,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if bottom_diff_procent < 0 and abs(bottom_diff_procent) < range_line:
             self.label_price_near_ansver.setText('Below the support line (DOWN)')
         # Чи ціна відскочила від лінії опору
-        if marker_bounced_top_line:
+        if top_marker_bounced_line:
             self.label_price_near_ansver.setText('bounced off the resistance line (DOWN)')
+        if bottom_marker_bounced_line:
+            self.label_price_near_ansver.setText('bounced off the support line (UP)')
+
+
+
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)

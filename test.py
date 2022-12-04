@@ -1,17 +1,14 @@
-value_near_line = [176.87639802631747]
-proof_range = 7
-distance_diff = [11106.0927246093634, 1927.8916979337955, 1920.4483616879006, 1279.9897255345422, 1222.0722219366871, 176.87639802631747, 220.43301552221237, 712.9176115337177, 1685.2784282483626, 1496.639244962993]
-marker = True
+proof_range = 5
+line_range = 7
+distance_diff = [17.368453779648775, 10.608814567647869, 9.362017835471633, 6.005602652795602, 7.838598193702495, 10.196223444019992, 11.97301070107396, 10.345221298183489, 9.918002954804209, 11.894645064465792]
 
-for i in value_near_line:
-    if distance_diff.index(i) <= proof_range:
-        for i_q in range(distance_diff.index(i)):
 
-            if distance_diff[distance_diff.index(i) - i_q] < distance_diff[distance_diff.index(i) - (i_q + 1)]:
-                print(distance_diff[distance_diff.index(i) - (i_q + 1)])
-            else:
-                marker = False
-                break
+if min(distance_diff) < line_range and distance_diff.index(min(distance_diff)) <= proof_range:
+    for i in range(distance_diff.index(min(distance_diff))):
+        print(distance_diff.index(min(distance_diff)))
+        if distance_diff[distance_diff.index(min(distance_diff)) - i]:
+            print(distance_diff[distance_diff.index(min(distance_diff)) - (i + 1)])
+            if
 
-print(distance_diff)
-print(marker)
+
+
