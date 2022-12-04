@@ -643,30 +643,94 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_tendetion_rsi_ansver.setText('Value RSI rising')
 
     def find_point_in_line(self):
+        self.lines()
+        top_x_start = self.top_line_start[0]
+        top_y_start = self.top_line_start[1]
+        top_x_end = self.top_new_line_end[0]
+        top_y_end = self.top_new_line_end[1]
+
+        top_diff_x = top_x_end - top_x_start
+        top_diff_y = top_y_end - top_y_start
+        top_step_1 = top_diff_x * abs(top_y_start)
+        top_step_2 = top_x_start * abs(top_diff_y)
+        top_value_1 = top_y_start - top_y_end
+        top_value_2 = top_x_start - top_x_end
+        y_price_list = []
+        x_date_list = []
+        top_line_distance_diff = []
+        tuch_line_range = 200
+        proof_range = 5
+        value_near_top_line = []
+        marker_bounced_top_line = True
+
         # Reset label
+
         self.label_price_near_ansver.setText('Neutral')
 
         range_line = self.range_line
-        self.lines()
-        print('last price', self.df.Close[-1])
-        print('top line', self.top_new_line_end[1])
-        print('bottom line', self.bottom_new_line_end[1])
+        # print('last price', self.df.Close[-1])
+        # print('top line', self.top_new_line_end[1])
+        # print('bottom line', self.bottom_new_line_end[1])
         procent_for_top_line = self.df.Close[-1] * 100 / self.top_new_line_end[1]
         top_diff_procent = 100 - procent_for_top_line
         procent_for_bottom_line = self.bottom_new_line_end[1] * 100 / self.df.Close[-1]
         bottom_diff_procent = 100 - procent_for_bottom_line
-        print('Top procent', top_diff_procent)
-        print('Bottom procent', bottom_diff_procent)
+
+        #     Пробиття лінії, та відскок від лінії
+        #     Цикл який проходиться цінами за певний період "до", та рахує "відстань у відсотках" та додає значення "від-
+        #     стані" у список, потім функція яка перевіряє список, та аналізує чи відстань зменшувалася, доходила до певної
+        #     "крайньої точки" та потім знову збільшувалась. Це відскок від лінії
+
+        for i in range(10 + 1):
+            if i == 0:
+                continue
+
+            x_find = len(self.df.values) - i
+            # x_find = len(self.df.values)
+            y_find = self.df.Close[- i]
+            # y_find = self.df.Close[-1]
+            top_result = (top_step_1 + top_step_2)
+            # Значення росте. Якщо ціна ближче до лінії, значення збільшується, по не стане 0. 0 і менше означає перетин
+            top_result_for_top_line = (abs(top_value_1) * x_find + abs(top_value_2) * y_find)
+            y_price_list.append(y_find)
+            x_date_list.append(x_find)
+            top_line_distance_diff.append(top_result - top_result_for_top_line)
+
+        for i in top_line_distance_diff:
+            if 0 < i < tuch_line_range:
+                value_near_top_line.append(i)
+            else:
+                marker_bounced_top_line = False
+
+        # Ціна відбилась від лінії опору
+
+        for i in value_near_top_line:
+            if top_line_distance_diff.index(i) <= proof_range:
+                for i_q in range(top_line_distance_diff.index(i)):
+
+                    if top_line_distance_diff[top_line_distance_diff.index(i) - i_q] < \
+                            top_line_distance_diff[top_line_distance_diff.index(i) - (i_q + 1)]:
+                        print(top_line_distance_diff[top_line_distance_diff.index(i) - (i_q + 1)])
+                    else:
+                        marker_bounced_top_line = False
+                        break
+
+        print(top_line_distance_diff)
+
+        # Перевірки
 
         if range_line >= top_diff_procent >= 0 and top_diff_procent < bottom_diff_procent:
             self.label_price_near_ansver.setText('Price near Line of resistance')
         if range_line >= bottom_diff_procent >= 0 and bottom_diff_procent < top_diff_procent:
-            self.label_price_near_ansver.setText('Price near Bottom line')
+            self.label_price_near_ansver.setText('Price near support line')
 
         if top_diff_procent < 0 and abs(top_diff_procent) < range_line:
             self.label_price_near_ansver.setText('Above the resistance line (UP)')
         if bottom_diff_procent < 0 and abs(bottom_diff_procent) < range_line:
             self.label_price_near_ansver.setText('Below the support line (DOWN)')
+        # Чи ціна відскочила від лінії опору
+        if marker_bounced_top_line:
+            self.label_price_near_ansver.setText('bounced off the resistance line (DOWN)')
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
