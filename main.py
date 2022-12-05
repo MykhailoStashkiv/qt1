@@ -223,7 +223,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.label_before.setText('Range to last crossing: ' + before)
         self.label_9.setText(' Range of search (When MACD Cross): ' + range_of_find)
         self.label_range_line.setText('The range between the price and the line (%): ' + range_line)
-        self.label_proof_period_line.setText('Proof period "Bounce from the line": ' + proof_period_line)
+        self.label_proof_period_line.setText('Proof period: ' + proof_period_line)
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
@@ -587,7 +587,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # print(find_minus_value)
 
         diff_plus = len(macd_value) - find_plus_index[-1]
-        diff_minus = len(macd_value) - find_minus_index[-1]
+        # diff_minus = len(macd_value) - find_minus_index[-1]
         # print(diff_minus)
         # print(diff_plus)
 
@@ -650,9 +650,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_tendetion_rsi_ansver.setText('Value RSI rising')
 
     def find_point_in_line(self):
+        self.label_price_near_ansver.setText('Neutral')
+        global if_value_after_is_negative_func_line, if_value_after_is_positive_func_line
         self.lines()
         near_line = self.near_line
-        self.label_price_near_ansver.setText('Neutral')
         proof_period = self.proof_period_line
         proof_top = 0
         proof_bot = 0
@@ -755,7 +756,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             print('Немає данних для ТОП')
 
         if abs(max(bot_range_of_search)) < near_line:
-            print('I am working')
             for i in range(len(bot_range_of_search)):
                 if bot_index - i <= 0:
                     continue
@@ -768,11 +768,75 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     break
         else:
             print('Немає данних для БОТ')
+    #     Підтвердження відскоку
 
-        print(proof_bot)
-        print(proof_top)
-        print(top_range_of_search[top_index])
-        print(top_range_of_search)
+        find_minus_value_func_line = []
+        find_minus_index_func_line = []
+        find_plus_value_func_line = []
+        find_plus_index_func_line = []
+
+        top_line_procent_diff.reverse()
+        bottom_line_procent_diff.reverse()
+        # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
+
+        def find_minus_value_func(value):
+            for i in range(len(value) - proof_period):
+                if value[i] > 0:
+                    continue
+
+                flag = True
+                for n in range(1, proof_period + 1):
+                    if value[i + n] < 0:
+                        flag = False
+                        break
+                if flag:
+                    find_minus_value_func_line.append(value[i])
+                    find_minus_index_func_line.append(i)
+
+        find_minus_value_func(bottom_line_procent_diff)
+
+        def if_value_after_is_positive_func_line():
+            if len(find_minus_index_func_line) > 0:
+                marker = 'Down'
+                for m in bottom_line_procent_diff[find_minus_index_func_line[-1] + 1:]:
+                    if m < 0:
+                        marker = 'Neutral'
+                return marker
+            else:
+                print('Немає данних if_value_after_is_positive_func_line')
+
+        # 1 Функція пошуку позитивного числа після якого ряд негативних чисел
+        def find_plus_value_func(value):
+            for i in range(len(value) - proof_period):
+
+                if value[i] < 0:
+                    continue
+
+                flag = True
+                for n in range(1, proof_period + 1):
+                    if value[i + n] > 0:
+                        flag = False
+                        break
+                if flag:
+                    find_plus_value_func_line.append(value[i])
+                    find_plus_index_func_line.append(i)
+
+        find_plus_value_func(top_line_procent_diff)
+
+        def if_value_after_is_negative_func_line():
+            if len(find_plus_index_func_line) > 0:
+                marker = 'Up'
+                for m in top_line_procent_diff[find_plus_index_func_line[-1] + 1:]:
+                    if m > 0:
+                        marker = 'Neutral'
+                return marker
+            else:
+                print('Немає данних if_value_after_is_negative_func_line')
+
+        print(if_value_after_is_negative_func_line())
+        print(if_value_after_is_positive_func_line())
+
+
 
         # Перевірки
 
@@ -785,8 +849,15 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_price_near_ansver.setText('Above the resistance line (UP)')
         if bottom_diff_procent < 0 and abs(bottom_diff_procent) < near_line:
             self.label_price_near_ansver.setText('Below the support line (DOWN)')
-        # Чи ціна відскочила від лінії опору
-    #     Підтвердження відскоку
+
+        if if_value_after_is_positive_func_line == 'Down':
+            self.label_price_near_ansver.setText('The support line has been broken (DOWN)')
+
+        if if_value_after_is_negative_func_line == 'Up':
+            self.label_price_near_ansver.setText('The resistance line has been broken(UP)')
+
+
+
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
