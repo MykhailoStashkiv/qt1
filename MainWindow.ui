@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>809</width>
-    <height>693</height>
+    <height>723</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -459,9 +459,26 @@
         </property>
         <layout class="QVBoxLayout" name="verticalLayout_7">
          <item>
+          <widget class="QLabel" name="label_proof_period_line">
+           <property name="text">
+            <string>Proof period: </string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QSlider" name="horizontalSlider_proof_period_line">
+           <property name="maximum">
+            <number>10</number>
+           </property>
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+          </widget>
+         </item>
+         <item>
           <widget class="QLabel" name="label_range_line">
            <property name="text">
-            <string>Range line:</string>
+            <string>The range between the price and the line (%)</string>
            </property>
           </widget>
          </item>
@@ -651,7 +668,7 @@
          <item>
           <widget class="QLabel" name="label_macd_slider">
            <property name="text">
-            <string>Range of search (Like plus after minus)</string>
+            <string>The period after crossing</string>
            </property>
           </widget>
          </item>
@@ -668,7 +685,7 @@
          <item>
           <widget class="QLabel" name="label_before">
            <property name="text">
-            <string>Proof period &quot;Before&quot;</string>
+            <string>Period to last crossing</string>
            </property>
           </widget>
          </item>

@@ -50,7 +50,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
         # Змінні які використовуються поза функціями в яких вони були створені
-        self.range_line = None
+        self.proof_period_line = None
+        self.near_line = None
         self.bottom_new_line_end = None
         self.bottom_line_end = None
         self.bottom_line_start = None
@@ -99,6 +100,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.horizontalSlider_macd_before.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_when_macd_cross.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_range_line.valueChanged.connect(self.slider_value_set_text)
+        self.horizontalSlider_proof_period_line.valueChanged.connect(self.slider_value_set_text)
 
         self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
         self.checkBox_top_trend_line.stateChanged.connect(self.if_use_top_line)
@@ -192,7 +194,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.period_rsi = self.horizontalSlider_rsi.value()
         self.proof_period_before_macd = self.horizontalSlider_macd_before.value()
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
-        self.range_line = self.horizontalSlider_range_line.value()
+        self.near_line = self.horizontalSlider_range_line.value()
+        self.proof_period_line = self.horizontalSlider_proof_period_line.value()
 
     def rmax(self):
         return self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
@@ -212,13 +215,15 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         before = str(self.horizontalSlider_macd_before.value())
         range_of_find = str(self.horizontalSlider_when_macd_cross.value())
         range_line = str(self.horizontalSlider_range_line.value())
-        self.label_top_line.setText(top + ' Candles')
-        self.label_bottom_line.setText(bottom + ' Candles')
-        self.label_macd_slider.setText(macd_proof + ' Period (Range of search. Like plus after minus)')
-        self.label_rsi.setText(rsi + ' Period')
-        self.label_before.setText('Proof priod "Before" ' + before)
-        self.label_9.setText(range_of_find + ' Range of search (When MACD Cross)')
-        self.label_range_line.setText('Range line: ' + range_line)
+        proof_period_line = str(self.horizontalSlider_proof_period_line.value())
+        self.label_top_line.setText('Candles: ' + top)
+        self.label_bottom_line.setText('Candles: ' + bottom)
+        self.label_macd_slider.setText('The period after crossing: ' + macd_proof)
+        self.label_rsi.setText('Period: ' + rsi)
+        self.label_before.setText('Range to last crossing: ' + before)
+        self.label_9.setText(' Range of search (When MACD Cross): ' + range_of_find)
+        self.label_range_line.setText('The range between the price and the line (%): ' + range_line)
+        self.label_proof_period_line.setText('Proof period "Bounce from the line": ' + proof_period_line)
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
@@ -324,11 +329,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
         ax, ax2, axv = fplt.create_plot(self.company_name, rows=3)
         macd = self.df.Close.ewm(span=one_ema).mean() - self.df.Close.ewm(span=two_ema).mean()
+        ema200 = self.df.Close.ewm(span=200).mean()
         signal = macd.ewm(span=signal_line).mean()
         self.df['macd_diff'] = macd - signal
         fplt.volume_ocv(self.df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
         fplt.plot(macd, ax=ax2, legend='MACD')
         fplt.plot(signal, ax=ax2, legend='Signal')
+
         # fplt.candle_bull_color = fplt.candle_bear_color = '#000'
         # fplt.volume_bull_color = fplt.volume_bear_color = '#333'
         fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
@@ -336,6 +343,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         axo = ax.overlay()
         fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
         fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
+        fplt.plot(ema200, ax=ax, color='red')
         diff = self.df.Close.diff().values
         gains = diff
         losses = -diff
@@ -357,7 +365,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.df.rsi.plot(ax=axv, legend='RSI')
         fplt.set_y_range(10, 100, ax=axv)
         fplt.add_band(30, 70, ax=axv)
-
         # if self.trend_line_use:
         if self.top_trend_line_use:
             def get_y_coord_max(a, b, x):
@@ -644,6 +651,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def find_point_in_line(self):
         self.lines()
+        near_line = self.near_line
+        self.label_price_near_ansver.setText('Neutral')
+        proof_period = self.proof_period_line
+        proof_top = 0
+        proof_bot = 0
 
         y_price_list = []
         x_date_list = []
@@ -661,8 +673,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_value_2 = top_x_start - top_x_end
 
         top_line_distance_diff = []
-        top_procent_value_near_line = []
-        top_marker_bounced_line = True
         top_line_procent_diff = []
 
         bottom_x_start = self.top_line_start[0]
@@ -678,15 +688,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         bottom_value_2 = bottom_x_start - bottom_x_end
 
         bottom_line_distance_diff = []
-        bottom_procent_value_near_line = []
-        bottom_marker_bounced_line = True
         bottom_line_procent_diff = []
 
-        # Reset label
-
-        self.label_price_near_ansver.setText('Neutral')
-
-        range_line = self.range_line
         # print('last price', self.df.Close[-1])
         # print('top line', self.top_new_line_end[1])
         # print('bottom line', self.bottom_new_line_end[1])
@@ -695,12 +698,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         procent_for_bottom_line = self.bottom_new_line_end[1] * 100 / self.df.Close[-1]
         bottom_diff_procent = 100 - procent_for_bottom_line
 
-        #     Пробиття лінії, та відскок від лінії
-        #     Цикл який проходиться цінами за певний період "до", та рахує "відстань у відсотках" та додає значення "від-
-        #     стані" у список, потім функція яка перевіряє список, та аналізує чи відстань зменшувалася, доходила до певної
-        #     "крайньої точки" та потім знову збільшувалась. Це відскок від лінії
-
-        for i in range(10 + 1):
+        for i in range(20 + 1):
             if i == 0:
                 continue
 
@@ -723,69 +721,72 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             bottom_line_distance_diff.append(bottom_result - bottom_resulr_for_bottom_line)
             bottom_line_procent_diff.append(100 - (bottom_resulr_for_bottom_line * 100 / bottom_result))
 
-        # Чи відсоток є додатнім, та вписується у діапазон
+        value = proof_period + 1
+        plus_near_line_value_list = []
+        minus_near_line_value_list = []
+        top_range_of_search = top_line_procent_diff[:value]
+        bot_range_of_search = bottom_line_procent_diff[:value]
+        # bot_range_of_search = [-13.753399985366173, -14.521852804071685, -14.348882677775933, -9.098132105077667,
+        #                        -9.690305906225916, -9.495370780859488]
+        # Top line
+        for i in top_range_of_search:
+            if i > 0:
+                plus_near_line_value_list.append(i)
 
-        for i in top_line_procent_diff:
-            if 0 < i < range_line:
-                top_procent_value_near_line.append(i)
-            else:
-                top_marker_bounced_line = False
+        for i in bot_range_of_search:
+            if i < 0:
+                minus_near_line_value_list.append(i)
 
-        # Чи відсоток є відє'ним, та вписується у діапазон
+        top_index = top_range_of_search.index(min(top_range_of_search))
+        bot_index = bot_range_of_search.index(max(bot_range_of_search))
 
-        for i in bottom_line_procent_diff:
-            # print(abs(i))
-            if 0 > i and abs(i) <= range_line:
-                bottom_procent_value_near_line.append(i)
-            else:
-                bottom_marker_bounced_line = False
+        if min(top_range_of_search) < near_line:
+            for i in range(len(top_range_of_search)):
+                if top_index - i <= 0:
+                    continue
+                if top_range_of_search[top_index - i - 1] > top_range_of_search[top_index - i]:
+                    proof_top += 1
+                    if proof_top >= proof_period:
+                        self.label_price_near_ansver.setText('The price bounced off the resistance line')
+                else:
+                    self.label_price_near_ansver.setText('Neutral')
+                    break
+        else:
+            print('Немає данних для ТОП')
 
+        if abs(max(bot_range_of_search)) < near_line:
+            print('I am working')
+            for i in range(len(bot_range_of_search)):
+                if bot_index - i <= 0:
+                    continue
+                if bot_range_of_search[bot_index - i] > bot_range_of_search[bot_index - i - 1]:
+                    proof_bot += 1
+                    if proof_bot >= proof_period:
+                        self.label_price_near_ansver.setText('The price bounced off the support line')
+                else:
+                    self.label_price_near_ansver.setText('Neutral')
+                    break
+        else:
+            print('Немає данних для БОТ')
 
-        # Ціна відбилась від лінії опору
-
-        for i in top_procent_value_near_line:
-            if top_line_procent_diff.index(i) <= range_line:
-                for i_q in range(top_line_procent_diff.index(i)):
-
-                    if top_line_procent_diff[top_line_procent_diff.index(i) - i_q] < \
-                            top_line_procent_diff[top_line_procent_diff.index(i) - (i_q + 1)]:
-                        top_marker_bounced_line = True
-                    else:
-                        top_marker_bounced_line = False
-                        break
-
-        for i in bottom_procent_value_near_line:
-            if bottom_line_procent_diff.index(i) <= range_line:
-                for i_q in range(bottom_line_procent_diff.index(i)):
-
-                    if bottom_line_procent_diff[bottom_line_procent_diff.index(i) - i_q] < \
-                            bottom_line_procent_diff[bottom_line_procent_diff.index(i) - (i_q + 1)]:
-                        bottom_marker_bounced_line = True
-                    else:
-                        bottom_marker_bounced_line = False
-                        break
-
-        print('Весь список', bottom_procent_value_near_line)
+        print(proof_bot)
+        print(proof_top)
+        print(top_range_of_search[top_index])
+        print(top_range_of_search)
 
         # Перевірки
 
-        if range_line >= top_diff_procent >= 0 and top_diff_procent < bottom_diff_procent:
+        if near_line >= top_diff_procent >= 0 and top_diff_procent < bottom_diff_procent:
             self.label_price_near_ansver.setText('Price near Line of resistance')
-        if range_line >= bottom_diff_procent >= 0 and bottom_diff_procent < top_diff_procent:
+        if near_line >= bottom_diff_procent >= 0 and bottom_diff_procent < top_diff_procent:
             self.label_price_near_ansver.setText('Price near support line')
 
-        if top_diff_procent < 0 and abs(top_diff_procent) < range_line:
+        if top_diff_procent < 0 and abs(top_diff_procent) < near_line:
             self.label_price_near_ansver.setText('Above the resistance line (UP)')
-        if bottom_diff_procent < 0 and abs(bottom_diff_procent) < range_line:
+        if bottom_diff_procent < 0 and abs(bottom_diff_procent) < near_line:
             self.label_price_near_ansver.setText('Below the support line (DOWN)')
         # Чи ціна відскочила від лінії опору
-        if top_marker_bounced_line:
-            self.label_price_near_ansver.setText('bounced off the resistance line (DOWN)')
-        if bottom_marker_bounced_line:
-            self.label_price_near_ansver.setText('bounced off the support line (UP)')
-
-
-
+    #     Підтвердження відскоку
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
