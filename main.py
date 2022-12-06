@@ -219,7 +219,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         proof_period_line = str(self.horizontalSlider_proof_period_line.value())
         self.label_top_line.setText('Candles: ' + top)
         self.label_bottom_line.setText('Candles: ' + bottom)
-        self.label_macd_slider.setText('The period after crossing: ' + macd_proof)
+        self.label_macd_slider.setText('Proof period for MACD : ' + macd_proof)
         self.label_rsi.setText('Period: ' + rsi)
         self.label_before.setText('Range to last crossing: ' + before)
         self.label_9.setText(' Range of search (When MACD Cross): ' + range_of_find)
