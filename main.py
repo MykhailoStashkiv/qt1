@@ -50,6 +50,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
         # Змінні які використовуються поза функціями в яких вони були створені
+        self.near_line_of_resistance = None
         self.proof_period_line = None
         self.near_line = None
         self.bottom_new_line_end = None
@@ -589,11 +590,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         diff_plus = len(macd_value) - find_plus_index[-1]
         # diff_minus = len(macd_value) - find_minus_index[-1]
         # print(diff_minus)
-        # print(diff_plus)
+        print(diff_plus)
+        print(macd_value)
+        print(when_macd_cross)
 
         if find_plus_index[-1] < find_minus_index[-1]:
             # print('diff plus <= when macd cross')
-            if if_value_after_is_negative() and if_value_before_is_positive():
+            if if_value_after_is_negative() and if_value_before_is_positive() and diff_plus <= when_macd_cross:
                 # print('After negative, before positive')
                 self.label_macd_cross_ansver.setText('MACD Cross Down')
 
@@ -833,15 +836,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             else:
                 print('Немає данних if_value_after_is_negative_func_line')
 
-        print(if_value_after_is_negative_func_line())
-        print(if_value_after_is_positive_func_line())
-
-
+        self.near_line_of_resistance = 'llllllllllllll'
 
         # Перевірки
 
         if near_line >= top_diff_procent >= 0 and top_diff_procent < bottom_diff_procent:
             self.label_price_near_ansver.setText('Price near Line of resistance')
+
         if near_line >= bottom_diff_procent >= 0 and bottom_diff_procent < top_diff_procent:
             self.label_price_near_ansver.setText('Price near support line')
 
@@ -855,8 +856,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if if_value_after_is_negative_func_line == 'Up':
             self.label_price_near_ansver.setText('The resistance line has been broken(UP)')
-
-
 
 
     def standrt_setting(self):
