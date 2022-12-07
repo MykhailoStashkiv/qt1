@@ -31,21 +31,56 @@
       <layout class="QVBoxLayout" name="verticalLayout_12">
        <item>
         <widget class="QGroupBox" name="groupBox_15">
-         <property name="title">
-          <string>Message</string>
+         <property name="font">
+          <font>
+           <pointsize>10</pointsize>
+          </font>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout_13">
+         <property name="title">
+          <string>Main signal</string>
+         </property>
+         <layout class="QHBoxLayout" name="horizontalLayout">
           <item>
-           <widget class="QTextBrowser" name="textBrowser_message"/>
+           <spacer name="horizontalSpacer">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
+          </item>
+          <item>
+           <widget class="QLabel" name="label_main_signal">
+            <property name="font">
+             <font>
+              <pointsize>12</pointsize>
+              <weight>75</weight>
+              <bold>true</bold>
+             </font>
+            </property>
+            <property name="text">
+             <string>N/A</string>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <spacer name="horizontalSpacer_2">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+            <property name="sizeHint" stdset="0">
+             <size>
+              <width>40</width>
+              <height>20</height>
+             </size>
+            </property>
+           </spacer>
           </item>
          </layout>
-        </widget>
-       </item>
-       <item>
-        <widget class="QPushButton" name="pushButton_cycle">
-         <property name="text">
-          <string>Start!</string>
-         </property>
         </widget>
        </item>
        <item>
@@ -53,13 +88,13 @@
          <property name="title">
           <string>EMA 200</string>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout_15">
-          <item>
+         <layout class="QGridLayout" name="gridLayout_3">
+          <item row="1" column="1">
            <widget class="QSplitter" name="splitter_14">
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
             </property>
-            <widget class="QLabel" name="label_10">
+            <widget class="QLabel" name="label_trend_direction_question">
              <property name="text">
               <string>Trend direction</string>
              </property>
@@ -78,7 +113,14 @@
             </widget>
            </widget>
           </item>
-          <item>
+          <item row="1" column="0">
+           <widget class="QCheckBox" name="checkBox_trend_direction">
+            <property name="text">
+             <string/>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
            <widget class="QSplitter" name="splitter_13">
             <property name="orientation">
              <enum>Qt::Horizontal</enum>
@@ -185,12 +227,12 @@
               <bool>false</bool>
              </property>
             </widget>
-            <widget class="QLabel" name="label_macd_value_tendetion_question">
+            <widget class="QLabel" name="label_macd_tendetion_question">
              <property name="text">
               <string>Are MACD values ​​rising or falling?-</string>
              </property>
             </widget>
-            <widget class="QLabel" name="label_macd_value_tendetion_ansver">
+            <widget class="QLabel" name="label_macd_tendetion_ansver">
              <property name="font">
               <font>
                <weight>75</weight>
@@ -250,12 +292,12 @@
               <string/>
              </property>
             </widget>
-            <widget class="QLabel" name="label_rsi_values_tendetio_question">
+            <widget class="QLabel" name="label_rsi_tendetion_question">
              <property name="text">
               <string>Are RSI values rising or falling?- </string>
              </property>
             </widget>
-            <widget class="QLabel" name="label_tendetion_rsi_ansver">
+            <widget class="QLabel" name="label_rsi_tendetion_ansver">
              <property name="font">
               <font>
                <weight>75</weight>
@@ -287,12 +329,12 @@
               <string/>
              </property>
             </widget>
-            <widget class="QLabel" name="label_price_near_question">
+            <widget class="QLabel" name="label_lines_question">
              <property name="text">
               <string>Price near the line?</string>
              </property>
             </widget>
-            <widget class="QLabel" name="label_price_near_ansver">
+            <widget class="QLabel" name="label_lines_ansver">
              <property name="font">
               <font>
                <weight>75</weight>
@@ -458,6 +500,13 @@
           <string>Main Buttoms</string>
          </property>
          <layout class="QVBoxLayout" name="verticalLayout">
+          <item>
+           <widget class="QPushButton" name="pushButton_cycle">
+            <property name="text">
+             <string>Start!</string>
+            </property>
+           </widget>
+          </item>
           <item>
            <widget class="QPushButton" name="pushButton_show_graph">
             <property name="text">

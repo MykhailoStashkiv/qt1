@@ -49,15 +49,18 @@ def tendetion(points):
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
-        # Змінні які використовуються поза функціями в яких вони були створені
 
+        # Змінні які активовують функцію, їх перезаписується на True / False
         self.if_use_macd_tendention = None
         self.if_use_where_is_macd = None
         self.if_use_macd_cross = None
-        self.if_use_where_is_rsi = None
         self.if_use_rsi_tendention = None
+        self.if_use_where_is_rsi = None
+        self.if_use_lines = None
+        self.if_use_ema = None
 
         # початки ГОЛОВНИХ СИГНАЛІВ!!!!
+        self.main_signal = None
         self.main_signal_ema = None
         self.main_signal_macd = None
         self.main_signal_rsi = None
@@ -131,6 +134,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # If you use RSI
         self.checkBox_where_is_rsi.stateChanged.connect(self.if_you_use_function_func)
         self.checkBox_rsi_value_tendention.stateChanged.connect(self.if_you_use_function_func)
+        # If you use LINES
+        self.checkBox_line.stateChanged.connect(self.if_you_use_function_func)
+        # If you use EMA
+        self.checkBox_trend_direction.stateChanged.connect(self.if_you_use_function_func)
 
         self.config = Config()
 
@@ -180,6 +187,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.get_interval = self.comboBox_interval.currentText()
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         # self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+
+        self.if_you_use_function_func()
 
     def cycle_mod(self):
 
@@ -488,7 +497,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         macd_signal_list = []
 
         # Resel label
-        self.label_macd_value_tendetion_ansver.setText('Neutral')
+        self.label_macd_tendetion_ansver.setText('Neutral')
         self.label_where_macd_ansver.setText('Neutral')
         self.label_macd_cross_ansver.setText('Neutral')
 
@@ -600,11 +609,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # MACD Tendetion
         def macd_tendention_func():
             if tendetion(macd_value)[-1][0] > tendetion(macd_value)[-1][-1]:
-                self.label_macd_value_tendetion_ansver.setText('Value MACD falling')
+                self.label_macd_tendetion_ansver.setText('Value MACD falling')
                 macd_signal_list.append('Sell')
                 return 'Sell'
             else:
-                self.label_macd_value_tendetion_ansver.setText('Value MACD rising')
+                self.label_macd_tendetion_ansver.setText('Value MACD rising')
                 macd_signal_list.append('Buy')
                 return 'Buy'
 
@@ -631,6 +640,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         diff_plus = len(macd_value) - find_plus_index[-1]
         diff_minus = len(macd_value) - find_minus_index[-1]
+
         # print(diff_minus)
 
         def macd_cross_func():
@@ -662,6 +672,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if self.if_use_macd_tendention == 'True':
             macd_tendention_func()
 
+        # Запис списку, щоб потім можна було з ним працювати поза функцією
         self.main_signal_macd = macd_signal_list
 
     def check_rsi(self):
@@ -693,7 +704,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         signal_list_rsi = []
         self.main_signal_rsi = signal_list_rsi
 
-        self.label_tendetion_rsi_ansver.setText('Neutral')
+        self.label_rsi_tendetion_ansver.setText('Neutral')
         self.label_where_rsi_ansver.setText('Neutral')
 
         points = self.check_rsi()[1]
@@ -715,25 +726,27 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         def rsi_tendention_func():
             if tendetion(points)[-1][0] > tendetion(points)[-1][-1]:
-                self.label_tendetion_rsi_ansver.setText('Value RSI falling')
+                self.label_rsi_tendetion_ansver.setText('Value RSI falling')
                 signal_list_rsi.append('Sell')
                 return 'Sell'
             else:
-                self.label_tendetion_rsi_ansver.setText('Value RSI rising')
+                self.label_rsi_tendetion_ansver.setText('Value RSI rising')
                 signal_list_rsi.append('Buy')
                 return 'Buy'
 
-        # Перевірка для основного сигналу
+        if self.if_use_where_is_rsi == 'True':
+            where_rsi_func()
 
-        where_rsi_func()
-        rsi_tendention_func()
+        if self.if_use_rsi_tendention == 'True':
+            rsi_tendention_func()
 
+        # Запис списку, щоб потім можна було з ним працювати поза функцією
         self.main_signal_rsi = signal_list_rsi
 
     def find_point_in_line(self):
         lines_signal_list = []
 
-        self.label_price_near_ansver.setText('Neutral')
+        self.label_lines_ansver.setText('Neutral')
 
         global if_value_after_is_negative_func_line, if_value_after_is_positive_func_line
         self.lines()
@@ -825,6 +838,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_index = top_range_of_search.index(min(top_range_of_search))
         bot_index = bot_range_of_search.index(max(bot_range_of_search))
 
+        # Запис значення [' '] щоб список був пустим якщо жодна перевірка не пройде
+        lines_signal_list = []
+
         if min(top_range_of_search) < near_line:
             for i in range(len(top_range_of_search)):
                 if top_index - i <= 0:
@@ -832,10 +848,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if top_range_of_search[top_index - i - 1] > top_range_of_search[top_index - i]:
                     proof_top += 1
                     if proof_top >= proof_period:
-                        self.label_price_near_ansver.setText('The price bounced off the resistance line')
+                        self.label_lines_ansver.setText('The price bounced off the resistance line')
                         lines_signal_list = ['Sell']
                 else:
-                    self.label_price_near_ansver.setText('Neutral')
+                    self.label_lines_ansver.setText('Neutral')
                     break
         else:
             print('Немає данних для ТОП')
@@ -847,14 +863,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if bot_range_of_search[bot_index - i] > bot_range_of_search[bot_index - i - 1]:
                     proof_bot += 1
                     if proof_bot >= proof_period:
-                        self.label_price_near_ansver.setText('The price bounced off the support line')
+                        self.label_lines_ansver.setText('The price bounced off the support line')
                         lines_signal_list = ['Buy']
                 else:
-                    self.label_price_near_ansver.setText('Neutral')
+                    self.label_lines_ansver.setText('Neutral')
                     break
         else:
             print('Немає данних для БОТ')
-    #     Підтвердження відскоку
+        #     Підтвердження відскоку
 
         find_minus_value_func_line = []
         find_minus_index_func_line = []
@@ -863,6 +879,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         top_line_procent_diff.reverse()
         bottom_line_procent_diff.reverse()
+
         # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
 
         def find_minus_value_func(values):
@@ -922,32 +939,30 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # Перевірки
 
         if near_line >= top_diff_procent >= 0 and top_diff_procent < bottom_diff_procent:
-            self.label_price_near_ansver.setText('Price near Line of resistance')
+            self.label_lines_ansver.setText('Price near Line of resistance')
             lines_signal_list = ['Sell']
 
         if near_line >= bottom_diff_procent >= 0 and bottom_diff_procent < top_diff_procent:
-            self.label_price_near_ansver.setText('Price near support line')
+            self.label_lines_ansver.setText('Price near support line')
             lines_signal_list = ['Buy']
 
         if top_diff_procent < 0 and abs(top_diff_procent) < near_line:
-            self.label_price_near_ansver.setText('Above the resistance line (UP)')
+            self.label_lines_ansver.setText('Above the resistance line (UP)')
             lines_signal_list = []
 
         if bottom_diff_procent < 0 and abs(bottom_diff_procent) < near_line:
-            self.label_price_near_ansver.setText('Below the support line (DOWN)')
+            self.label_lines_ansver.setText('Below the support line (DOWN)')
             lines_signal_list = []
 
         if if_value_after_is_positive_func_line == 'Down':
-            self.label_price_near_ansver.setText('The support line has been broken (DOWN)')
+            self.label_lines_ansver.setText('The support line has been broken (DOWN)')
             lines_signal_list = ['Sell']
 
         if if_value_after_is_negative_func_line == 'Up':
-            self.label_price_near_ansver.setText('The resistance line has been broken(UP)')
+            self.label_lines_ansver.setText('The resistance line has been broken(UP)')
             lines_signal_list = ['Buy']
 
-        if len(lines_signal_list) <= 0:
-            lines_signal_list = ['Neutral']
-
+        # Запис списку, щоб потім можна було з ним працювати поза функцією
         self.main_signal_lines = lines_signal_list
 
     def ema_func(self):
@@ -967,19 +982,27 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             else:
                 neg += 1
 
-        if self.df['Close'][-1] < self.ema200[-1]:
-            self.label_trend_direction_ansver.setText('Down')
-            signal_ema_list.append('Sell')
-        else:
-            self.label_trend_direction_ansver.setText('UP')
-            signal_ema_list.append('Buy')
+        def ema_func_check():
+            if self.df['Close'][-1] < self.ema200[-1]:
+                self.label_trend_direction_ansver.setText('Down')
+                signal_ema_list.append('Sell')
+            else:
+                self.label_trend_direction_ansver.setText('UP')
+                signal_ema_list.append('Buy')
 
         trend_ratio = round(pos * 100 / size, 2)
         str_trend_ration = str(trend_ratio)
         self.label_trend_ratio_ansver.setText(str_trend_ration)
+
+        if self.if_use_ema == 'True':
+            ema_func_check()
+
+        self.if_use_ema = []
+        # Запис списку, щоб потім можна було з ним працювати поза функцією
         self.main_signal_ema = signal_ema_list
 
     def if_you_use_function_func(self):
+
         if self.checkBox_where_is_macd.isChecked():
             self.if_use_where_is_macd = 'True'
             self.label_where_macd_ansver.setEnabled(True)
@@ -1000,19 +1023,89 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if self.checkBox_macd_tendention.isChecked():
             self.if_use_macd_tendention = 'True'
-            self.label_macd_value_tendetion_ansver.setEnabled(True)
-            self.label_macd_value_tendetion_question.setEnabled(True)
+            self.label_macd_tendetion_ansver.setEnabled(True)
+            self.label_macd_tendetion_question.setEnabled(True)
         else:
-            self.label_macd_value_tendetion_ansver.setEnabled(False)
-            self.label_macd_value_tendetion_question.setEnabled(False)
+            self.if_use_macd_tendention = 'False'
+            self.label_macd_tendetion_ansver.setEnabled(False)
+            self.label_macd_tendetion_question.setEnabled(False)
 
+        if self.checkBox_where_is_rsi.isChecked():
+            self.if_use_where_is_rsi = 'True'
+            self.label_where_rsi_question.setEnabled(True)
+            self.label_where_rsi_ansver.setEnabled(True)
+        else:
+            self.if_use_where_is_rsi = 'False'
+            self.label_where_rsi_ansver.setEnabled(False)
+            self.label_where_rsi_question.setEnabled(False)
 
+        if self.checkBox_rsi_value_tendention.isChecked():
+            self.if_use_rsi_tendention = 'True'
+            self.label_rsi_tendetion_question.setEnabled(True)
+            self.label_rsi_tendetion_ansver.setEnabled(True)
+        else:
+            self.if_use_rsi_tendention = 'False'
+            self.label_rsi_tendetion_question.setEnabled(False)
+            self.label_rsi_tendetion_ansver.setEnabled(False)
+
+        if self.checkBox_line.isChecked():
+            self.if_use_lines = 'True'
+            self.label_lines_question.setEnabled(True)
+            self.label_lines_ansver.setEnabled(True)
+        else:
+            self.if_use_lines = 'False'
+            self.label_lines_question.setEnabled(False)
+            self.label_lines_ansver.setEnabled(False)
+
+        if self.checkBox_trend_direction.isChecked():
+            self.if_use_ema = 'True'
+            self.label_trend_direction_question.setEnabled(True)
+            self.label_trend_direction_ansver.setEnabled(True)
+        else:
+            self.if_use_ema = 'False'
+            self.label_trend_direction_question.setEnabled(False)
+            self.label_trend_direction_ansver.setEnabled(False)
 
     def main_signal_func(self):
-        print(self.main_signal_ema)
-        print(self.main_signal_macd)
-        print(self.main_signal_rsi)
-        print(self.main_signal_lines)
+        main_signal_list = []
+        main_marker = None
+
+        for i in self.main_signal_ema:
+            main_signal_list.append(i)
+
+        for i in self.main_signal_macd:
+            main_signal_list.append(i)
+
+        for i in self.main_signal_rsi:
+            main_signal_list.append(i)
+
+        for i in self.main_signal_lines:
+            main_signal_list.append(i)
+
+        for i in main_signal_list:
+            if i == ''
+
+        print(main_marker)
+
+
+
+
+
+
+
+        # for i in main_signal_list:
+        #     if i == 'Sell' and i == 'Buy' and i == 'Neutral':
+        #         main_marker = 'Sell'
+
+        print(self.main_signal_ema, 'EMA Signal')
+        print(self.main_signal_macd, 'MACD Signal')
+        print(self.main_signal_rsi, 'RSI Signal')
+        print(self.main_signal_lines, 'Line signal')
+
+        print(main_signal_list, 'Main signal list')
+
+        print(main_marker, 'Main marker')
+        self.label_main_signal.setText(main_marker)
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
