@@ -747,11 +747,17 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.main_signal_rsi = signal_list_rsi
 
     def find_point_in_line(self):
+        global if_value_after_is_negative_func_line, if_value_after_is_positive_func_line
+
         lines_signal_list = []
 
+        top_line_distance_diff = []
+        top_line_procent_diff = []
+
+        bottom_line_distance_diff = []
+        bottom_line_procent_diff = []
         self.label_lines_ansver.setText('Neutral')
 
-        global if_value_after_is_negative_func_line, if_value_after_is_positive_func_line
         self.lines()
         near_line = self.near_line
         proof_period = self.proof_period_line
@@ -773,33 +779,27 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_value_1 = top_y_start - top_y_end
         top_value_2 = top_x_start - top_x_end
 
-        top_line_distance_diff = []
-        top_line_procent_diff = []
-
-        bottom_x_start = self.top_line_start[0]
+        bottom_x_start = self.bottom_line_start[0]
         bottom_y_start = self.bottom_line_start[1]
         bottom_x_end = self.bottom_new_line_end[0]
         bottom_y_end = self.bottom_new_line_end[1]
 
         bottom_diff_x = bottom_x_end - bottom_x_start
         bottom_diff_y = bottom_y_end - bottom_y_start
-        bottom_step_1 = bottom_diff_x * abs(bottom_y_start)
-        bottom_step_2 = bottom_x_start * abs(bottom_diff_y)
+        bottom_step_1 = bottom_diff_x * bottom_y_start
+        bottom_step_2 = bottom_x_start * bottom_diff_y
         bottom_value_1 = bottom_y_start - bottom_y_end
         bottom_value_2 = bottom_x_start - bottom_x_end
-
-        bottom_line_distance_diff = []
-        bottom_line_procent_diff = []
 
         # print('last price', self.df.Close[-1])
         # print('top line', self.top_new_line_end[1])
         # print('bottom line', self.bottom_new_line_end[1])
-        procent_for_top_line = self.df.Close[-1] * 100 / self.top_new_line_end[1]
-        top_diff_procent = 100 - procent_for_top_line
-        procent_for_bottom_line = self.bottom_new_line_end[1] * 100 / self.df.Close[-1]
-        bottom_diff_procent = 100 - procent_for_bottom_line
+        procent_for_top_line = self.df.Close[-1] / self.top_new_line_end[1]
+        top_diff_procent = procent_for_top_line - 100
+        procent_for_bottom_line = self.df.Close[-1] / self.bottom_new_line_end[1]
+        bottom_diff_procent = procent_for_bottom_line - 100
 
-        for i in range(20 + 1):
+        for i in range(200 + 1):
             if i == 0:
                 continue
 
@@ -812,15 +812,15 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             # Значення росте. Якщо ціна ближче до лінії, значення збільшується, поки не стане 0. 0 і менше означає
             # перетин
 
-            top_result_for_top_line = (abs(top_value_1) * x_find + abs(top_value_2) * y_find)
-            bottom_resulr_for_bottom_line = (abs(bottom_value_1) * x_find + abs(bottom_value_2) * y_find)
+            top_result_for_top_line = top_value_1 * x_find + top_value_2 * y_find
+            bottom_resulr_for_bottom_line = bottom_value_1 * x_find + bottom_value_2 * y_find
             y_price_list.append(y_find)
             x_date_list.append(x_find)
             top_line_distance_diff.append(top_result - top_result_for_top_line)
-            top_line_procent_diff.append(100 - (top_result_for_top_line * 100 / top_result))
+            top_line_procent_diff.append(top_result_for_top_line * 100 / top_result)
 
             bottom_line_distance_diff.append(bottom_result - bottom_resulr_for_bottom_line)
-            bottom_line_procent_diff.append(100 - (bottom_resulr_for_bottom_line * 100 / bottom_result))
+            bottom_line_procent_diff.append(bottom_resulr_for_bottom_line * 100 / bottom_result)
 
         value = proof_period + 1
         plus_near_line_value_list = []
@@ -841,6 +841,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_index = top_range_of_search.index(min(top_range_of_search))
         bot_index = bot_range_of_search.index(max(bot_range_of_search))
 
+        print(top_line_procent_diff, 'Top line procent diff')
+        print(bottom_line_procent_diff, 'Bot line procent diff')
 
         if self.checkBox_line.isChecked():
             # Запис значення [' '] щоб список був пустим якщо жодна перевірка не пройде
@@ -886,8 +888,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_line_procent_diff.reverse()
         bottom_line_procent_diff.reverse()
 
-        print(top_line_procent_diff, 'Top line procent diff')
-        print(bottom_line_procent_diff, 'Bot line procent diff')
         # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
 
         def find_minus_value_func(values):
