@@ -527,13 +527,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         size = self.horizontalSlider_macd.value()
         proof_a_macd_trend_before = self.proof_period_before_macd
 
-        find_minus_index = []
-        find_minus_value = []
-
-        find_plus_value = []
-        find_plus_index = []
+        # return macd_value
 
         # 1 Функція пошуку позитивного числа після якого ряд негативних чисел
+
+        find_plus_index = []
 
         for i in range(len(macd_value) - size):
 
@@ -546,7 +544,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     flag = False
                     break
             if flag:
-                find_plus_value.append(macd_value[i])
                 find_plus_index.append(i)
 
         # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
@@ -568,6 +565,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             return marker
 
         # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
+        # FIND MINUS INDEX FUNC
+        find_minus_index = []
 
         for i in range(len(macd_value) - size):
             if macd_value[i] > 0:
@@ -579,11 +578,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     flag = False
                     break
             if flag:
-                find_minus_value.append(macd_value[i])
                 find_minus_index.append(i)
 
         #  5 Функція перевірки чи ряд чисел ПІСЛЯ є позитивний
-
+        # IF VALUE_AFTER_IS_POSITIVE
+        # RETURN MARKER
         def if_value_after_is_positive():
             marker = True
             for m in macd_value[find_minus_index[-1] + 1:]:
@@ -603,14 +602,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         #     Де MACD і Signal line?
 
-        average = (macd[-1] + signal[-1]) / 2
-
-        average_min = (min(macd) + min(signal)) / 2
-        average_max = (max(macd) + max(macd)) / 2
-
-        procent_negativ = self.oversold * average_min / 100
-        procent_positiv = self.overbought * average_max / 100
-
         # MACD Tendetion
         def macd_tendention_func():
             if tendetion(macd_value)[-1][0] > tendetion(macd_value)[-1][-1]:
@@ -624,6 +615,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         # MACD Oversold or overbought zone
         def where_is_macd():
+            average = (macd[-1] + signal[-1]) / 2
+
+            average_min = (min(macd) + min(signal)) / 2
+            average_max = (max(macd) + max(macd)) / 2
+
+            procent_negativ = self.oversold * average_min / 100
+            procent_positiv = self.overbought * average_max / 100
+
             if average > procent_positiv:
                 self.label_where_macd_ansver.setText('MACD overbought')
                 macd_signal_list.append('Sell')
@@ -643,12 +642,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # print(find_minus_index)
         # print(find_minus_value)
 
-        diff_plus = len(macd_value) - find_plus_index[-1]
-        diff_minus = len(macd_value) - find_minus_index[-1]
-
         # print(diff_minus)
 
         def macd_cross_func():
+
+            diff_plus = len(macd_value) - find_plus_index[-1]
+            diff_minus = len(macd_value) - find_minus_index[-1]
+
             if find_plus_index[-1] < find_minus_index[-1]:
                 if if_value_after_is_negative() and if_value_before_is_positive() and diff_plus <= when_macd_cross:
                     self.label_macd_cross_ansver.setText('MACD Cross Down')
@@ -666,7 +666,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         macd_signal_list.append('Neutral')
                 else:
                     macd_signal_list.append('Neutral')
-
+        # def main_macd_signal(self):
         # Перевірка для основного сигналу
         if self.if_use_where_is_macd == 'True':
             where_is_macd()
@@ -799,6 +799,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         procent_for_bottom_line = self.df.Close[-1] / self.bottom_new_line_end[1]
         bottom_diff_procent = procent_for_bottom_line - 100
 
+        print(top_diff_procent)
+        print(bottom_diff_procent)
+
         for i in range(200 + 1):
             if i == 0:
                 continue
@@ -841,8 +844,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_index = top_range_of_search.index(min(top_range_of_search))
         bot_index = bot_range_of_search.index(max(bot_range_of_search))
 
-        print(top_line_procent_diff, 'Top line procent diff')
-        print(bottom_line_procent_diff, 'Bot line procent diff')
 
         if self.checkBox_line.isChecked():
             # Запис значення [' '] щоб список був пустим якщо жодна перевірка не пройде
@@ -1086,8 +1087,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         for i in self.main_signal_rsi:
             main_signal_list.append(i)
 
-        for i in self.main_signal_lines:
-            main_signal_list.append(i)
+        # for i in self.main_signal_lines:
+        #     main_signal_list.append(i)
 
         buy_marker = None
         sell_marker = None
@@ -1119,10 +1120,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if sell_marker is None and buy_marker is None:
             self.label_main_signal.setText('Neutral')
-
-        print(main_signal_list)
-        print(sell_marker, 'sell marker')
-        print(buy_marker, 'buy marker')
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
