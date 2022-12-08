@@ -209,6 +209,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.company_name = i
             self.check_macd()
             self.check_rsi()
+            self.where_is_rsi()
+            self.find_point_in_line()
+            self.ema_func()
+            self.main_signal_func()
+            print(self.company_name)
         f.close()
 
     #    Змінні
@@ -697,8 +702,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         list_rsi = (100 - (100 / (1 + rs[-self.proof_period_before_macd:])))
         return rsi, list_rsi
 
-        # Функція знаходження тенденції RSI значень
-
     def where_is_rsi(self):
         # reset label text
         signal_list_rsi = []
@@ -838,8 +841,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_index = top_range_of_search.index(min(top_range_of_search))
         bot_index = bot_range_of_search.index(max(bot_range_of_search))
 
-        # Запис значення [' '] щоб список був пустим якщо жодна перевірка не пройде
-        lines_signal_list = []
+
+        if self.checkBox_line.isChecked():
+            # Запис значення [' '] щоб список був пустим якщо жодна перевірка не пройде
+            lines_signal_list = ['Neutral']
+            self.label_lines_ansver.setText('Neutral')
 
         if min(top_range_of_search) < near_line:
             for i in range(len(top_range_of_search)):
@@ -880,6 +886,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_line_procent_diff.reverse()
         bottom_line_procent_diff.reverse()
 
+        print(top_line_procent_diff, 'Top line procent diff')
+        print(bottom_line_procent_diff, 'Bot line procent diff')
         # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
 
         def find_minus_value_func(values):
@@ -997,7 +1005,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if self.if_use_ema == 'True':
             ema_func_check()
 
-        self.if_use_ema = []
         # Запис списку, щоб потім можна було з ним працювати поза функцією
         self.main_signal_ema = signal_ema_list
 
@@ -1082,30 +1089,40 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         for i in self.main_signal_lines:
             main_signal_list.append(i)
 
+        buy_marker = None
+        sell_marker = None
+        neutral_marker = None
+
         for i in main_signal_list:
-            if i == ''
+            if i == 'Sell':
+                sell_marker = 'Sell'
+            else:
+                if i == 'Buy' or i == 'Neutral':
+                    sell_marker = None
+                    break
 
-        print(main_marker)
+        for i in main_signal_list:
+            if i == 'Buy':
+                buy_marker = 'Buy'
+            else:
+                if i == 'Sell' or i == 'Neutral':
+                    buy_marker = None
+                    break
 
+        if sell_marker == 'Sell':
+            main_marker = 'Sell'
 
+        if buy_marker == 'Buy':
+            main_marker = 'Buy'
 
-
-
-
-
-        # for i in main_signal_list:
-        #     if i == 'Sell' and i == 'Buy' and i == 'Neutral':
-        #         main_marker = 'Sell'
-
-        print(self.main_signal_ema, 'EMA Signal')
-        print(self.main_signal_macd, 'MACD Signal')
-        print(self.main_signal_rsi, 'RSI Signal')
-        print(self.main_signal_lines, 'Line signal')
-
-        print(main_signal_list, 'Main signal list')
-
-        print(main_marker, 'Main marker')
         self.label_main_signal.setText(main_marker)
+
+        if sell_marker is None and buy_marker is None:
+            self.label_main_signal.setText('Neutral')
+
+        print(main_signal_list)
+        print(sell_marker, 'sell marker')
+        print(buy_marker, 'buy marker')
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
