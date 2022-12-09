@@ -46,14 +46,104 @@ def tendetion(points):
     return res
 
 
+def find_plus_index(all_list, size):
+    find_plus_index = []
+
+    for i in range(len(all_list) - size):
+
+        if all_list[i] < 0:
+            continue
+
+        flag = True
+        for n in range(1, size + 1):
+            if all_list[i + n] > 0:
+                flag = False
+                break
+        if flag:
+            find_plus_index.append(i)
+    return find_plus_index
+
+    # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
+
+
+def if_value_after_is_negative(all_list, plus_value_index_list):
+    # macd_value = self.check_macd()
+    # find_plus_index = self.find_plus_index()
+    marker = True
+    for m in all_list[plus_value_index_list[-1] + 1:]:
+        if m > 0:
+            marker = False
+    return marker
+
+    # 3 Функція перевірки Чи ряд чисел ДО також є позитивним
+    # find_plus_index = self.find_plus_index()
+    # macd_value = self.check_macd()
+    # proof_a_macd_trend_before = self.proof_period_before_macd
+
+
+def if_value_before_is_positive(all_list, plus_value_index_list, proof_before):
+    marker = True
+    n_value = plus_value_index_list[-1]
+    for m in range(proof_before + 1):
+        if all_list[n_value - m] < 0:
+            marker = False
+    return marker
+
+    # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
+    # FIND MINUS INDEX FUNC
+
+
+def find_minus_index(all_list, size):
+    find_minus_index = []
+    for i in range(len(all_list) - size):
+        if all_list[i] > 0:
+            continue
+
+        flag = True
+        for n in range(1, size + 1):
+            if all_list[i + n] < 0:
+                flag = False
+                break
+        if flag:
+            find_minus_index.append(i)
+    return find_minus_index
+
+    #  5 Функція перевірки чи ряд чисел ПІСЛЯ є позитивний
+    # IF VALUE_AFTER_IS_POSITIVE
+    # RETURN MARKER
+
+
+def if_value_after_is_positive(all_list, minus_value_index_list):
+    marker = True
+    for m in all_list[minus_value_index_list[-1] + 1:]:
+        if m < 0:
+            marker = False
+    return marker
+
+    # 6 Функція перевірки чи числа ДО також є негативними
+
+
+def if_value_before_is_negative(all_list, plus_value_index_list, proof_before):
+    marker = True
+    n_n = plus_value_index_list[-1]
+    for m in range(proof_before + 1):
+        if all_list[n_n - m] > 0:
+            marker = False
+    return marker
+
+    #     Де MACD і Signal line?
+
+    # MACD Tendetion
+
+
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
 
         # Змінні які активовують функцію, їх перезаписується на True / False
         self.if_use_macd_tendention = None
-        self.if_use_where_is_macd = None
         self.if_use_macd_cross = None
+        self.if_use_where_is_macd = None
         self.if_use_rsi_tendention = None
         self.if_use_where_is_rsi = None
         self.if_use_lines = None
@@ -62,9 +152,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # початки ГОЛОВНИХ СИГНАЛІВ!!!!
         self.main_signal = None
         self.main_signal_ema = None
-        self.main_signal_macd = None
         self.main_signal_rsi = None
         self.main_signal_lines = None
+        self.main_signal_macd =None
 
         # КІНЕЦЬ ГОЛОВНІ СИГНАЛИ!!!!
 
@@ -97,7 +187,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # self.pushButton_test.clicked.connect(self.where_is_price)
 
         self.pushButton_test.clicked.connect(self.get_input_setting)
+
         self.pushButton_test.clicked.connect(self.check_macd)
+
         self.pushButton_test.clicked.connect(self.check_rsi)
         self.pushButton_test.clicked.connect(self.where_is_rsi)
         self.pushButton_test.clicked.connect(self.find_point_in_line)
@@ -207,7 +299,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.get_input_setting()
         for i in company_list:
             self.company_name = i
-            self.check_macd()
+            # self.check_macd()
             self.check_rsi()
             self.where_is_rsi()
             self.find_point_in_line()
@@ -235,9 +327,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.oversold = self.spinBox_oversold.value()
         self.period_rsi = self.horizontalSlider_rsi.value()
         self.proof_period_before_macd = self.horizontalSlider_macd_before.value()
-        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         self.near_line = self.horizontalSlider_range_line.value()
         self.proof_period_line = self.horizontalSlider_proof_period_line.value()
+        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        return self.df
 
     def rmax(self):
         return self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
@@ -452,6 +545,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.bottom_new_line_end = (x_bottom, y_bottom)
             fplt.add_line(self.bottom_line_start, self.bottom_new_line_end)
 
+    # Функція повертає df
+
     # Функція рахує кооридинати без показу графіку
 
     def lines(self):
@@ -499,17 +594,16 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # print('bot end', self.bottom_new_line_end)
 
     def check_macd(self):
-        macd_signal_list = []
-
-        # Resel label
+        self.label_macd_cross_ansver.setText('Neutral')
         self.label_macd_tendetion_ansver.setText('Neutral')
         self.label_where_macd_ansver.setText('Neutral')
-        self.label_macd_cross_ansver.setText('Neutral')
 
         one_ema = self.spinBox_macd_12ema.value()
         two_ema = self.spinBox_macd_26ema.value()
         signal_line = self.spinBox_sigan_line.value()
         when_macd_cross = self.horizontalSlider_when_macd_cross.value()
+        proof_macd_period_before = self.horizontalSlider_macd_before.value()
+
         df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
         macd = df.Close.ewm(span=one_ema).mean() - df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
@@ -523,98 +617,35 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             macd_list.append((i, df['macd_diff'].values[i]))
         for i in macd_list:
             macd_value.append(i[1])
-
         size = self.horizontalSlider_macd.value()
-        proof_a_macd_trend_before = self.proof_period_before_macd
+        value = macd_value
 
-        # return macd_value
+        macd_signal_list = []
 
-        # 1 Функція пошуку позитивного числа після якого ряд негативних чисел
 
-        find_plus_index = []
+        find_plus_index_v = find_plus_index(value, size)
+        find_minus_index_v = find_minus_index(value, size)
+        if_value_after_is_negative_v = if_value_after_is_negative(value, find_plus_index_v)
+        if_value_before_is_positive_v = if_value_before_is_positive(value, find_plus_index_v, proof_macd_period_before)
+        if_value_after_is_positive_v = if_value_after_is_positive(value, find_minus_index_v)
+        if_value_before_is_negative_v = if_value_before_is_negative(value, find_minus_index_v, proof_macd_period_before)
+        diff_plus = len(value) - find_plus_index_v[-1]
+        diff_minus = len(value) - find_minus_index_v[-1]
 
-        for i in range(len(macd_value) - size):
+        #     tendention
+        def macd_tendention():
 
-            if macd_value[i] < 0:
-                continue
-
-            flag = True
-            for n in range(1, size + 1):
-                if macd_value[i + n] > 0:
-                    flag = False
-                    break
-            if flag:
-                find_plus_index.append(i)
-
-        # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
-        def if_value_after_is_negative():
-            marker = True
-            for m in macd_value[find_plus_index[-1] + 1:]:
-                if m > 0:
-                    marker = False
-            return marker
-
-        # 3 Функція перевірки Чи ряд чисел ДО також є позитивним
-
-        def if_value_before_is_positive():
-            marker = True
-            n_value = find_plus_index[-1]
-            for m in range(proof_a_macd_trend_before + 1):
-                if macd_value[n_value - m] < 0:
-                    marker = False
-            return marker
-
-        # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
-        # FIND MINUS INDEX FUNC
-        find_minus_index = []
-
-        for i in range(len(macd_value) - size):
-            if macd_value[i] > 0:
-                continue
-
-            flag = True
-            for n in range(1, size + 1):
-                if macd_value[i + n] < 0:
-                    flag = False
-                    break
-            if flag:
-                find_minus_index.append(i)
-
-        #  5 Функція перевірки чи ряд чисел ПІСЛЯ є позитивний
-        # IF VALUE_AFTER_IS_POSITIVE
-        # RETURN MARKER
-        def if_value_after_is_positive():
-            marker = True
-            for m in macd_value[find_minus_index[-1] + 1:]:
-                if m < 0:
-                    marker = False
-            return marker
-
-        # 6 Функція перевірки чи числа ДО також є негативними
-
-        def if_value_before_is_negative():
-            marker = True
-            n_n = find_minus_index[-1]
-            for m in range(proof_a_macd_trend_before + 1):
-                if macd_value[n_n - m] > 0:
-                    marker = False
-            return marker
-
-        #     Де MACD і Signal line?
-
-        # MACD Tendetion
-        def macd_tendention_func():
-            if tendetion(macd_value)[-1][0] > tendetion(macd_value)[-1][-1]:
-                self.label_macd_tendetion_ansver.setText('Value MACD falling')
+            if tendetion(value)[-1][0] > tendetion(value)[-1][-1]:
+                self.label_macd_tendetion_ansver.setText('falling')
                 macd_signal_list.append('Sell')
-                return 'Sell'
             else:
-                self.label_macd_tendetion_ansver.setText('Value MACD rising')
+                self.label_macd_tendetion_ansver.setText('rissing')
                 macd_signal_list.append('Buy')
-                return 'Buy'
 
-        # MACD Oversold or overbought zone
+        # where is macd
+
         def where_is_macd():
+
             average = (macd[-1] + signal[-1]) / 2
 
             average_min = (min(macd) + min(signal)) / 2
@@ -626,58 +657,32 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             if average > procent_positiv:
                 self.label_where_macd_ansver.setText('MACD overbought')
                 macd_signal_list.append('Sell')
-                return 'Sell'
             else:
                 if average < procent_negativ:
                     self.label_where_macd_ansver.setText('MACD oversold')
                     macd_signal_list.append('Buy')
-                    return 'Buy'
-                else:
-                    macd_signal_list.append('Neutral')
 
-        # MACD Cross?
-        # print(macd_value)
-        # print(find_plus_index)
-        # print(find_plus_value)
-        # print(find_minus_index)
-        # print(find_minus_value)
+        def macd_cross():
+            if find_plus_index_v[-1] < find_minus_index_v[-1]:
+                if if_value_before_is_negative_v and if_value_after_is_positive_v and diff_minus <= when_macd_cross:
+                    self.label_macd_cross_ansver.setText('Cross up')
+                    macd_signal_list.append('Buy')
 
-        # print(diff_minus)
-
-        def macd_cross_func():
-
-            diff_plus = len(macd_value) - find_plus_index[-1]
-            diff_minus = len(macd_value) - find_minus_index[-1]
-
-            if find_plus_index[-1] < find_minus_index[-1]:
-                if if_value_after_is_negative() and if_value_before_is_positive() and diff_plus <= when_macd_cross:
-                    self.label_macd_cross_ansver.setText('MACD Cross Down')
+            if find_plus_index_v[-1] > find_minus_index_v[-1]:
+                if if_value_before_is_positive_v and if_value_after_is_negative_v and diff_plus <= when_macd_cross:
+                    self.label_macd_cross_ansver.setText('Cross down')
                     macd_signal_list.append('Sell')
-                    return 'Sell'
-                else:
-                    macd_signal_list.append('Neutral')
-            else:
-                if find_plus_index[-1] > find_minus_index[-1]:
-                    if if_value_after_is_positive() and if_value_before_is_negative() and diff_minus <= when_macd_cross:
-                        self.label_macd_cross_ansver.setText('MACD Cross Up')
-                        macd_signal_list.append('Buy')
-                        return 'Buy'
-                    else:
-                        macd_signal_list.append('Neutral')
-                else:
-                    macd_signal_list.append('Neutral')
-        # def main_macd_signal(self):
-        # Перевірка для основного сигналу
+
         if self.if_use_where_is_macd == 'True':
             where_is_macd()
 
-        if self.if_use_macd_cross == 'True':
-            macd_cross_func()
-
         if self.if_use_macd_tendention == 'True':
-            macd_tendention_func()
+            macd_tendention()
 
-        # Запис списку, щоб потім можна було з ним працювати поза функцією
+        if self.if_use_macd_cross == 'True':
+            macd_cross()
+
+    #        Передача сигналу в Main MACD Signal
         self.main_signal_macd = macd_signal_list
 
     def check_rsi(self):
@@ -843,7 +848,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         top_index = top_range_of_search.index(min(top_range_of_search))
         bot_index = bot_range_of_search.index(max(bot_range_of_search))
-
 
         if self.checkBox_line.isChecked():
             # Запис значення [' '] щоб список був пустим якщо жодна перевірка не пройде
