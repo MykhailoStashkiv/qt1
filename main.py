@@ -192,7 +192,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         self.pushButton_test.clicked.connect(self.check_rsi)
         self.pushButton_test.clicked.connect(self.where_is_rsi)
-        self.pushButton_test.clicked.connect(self.find_point_in_line)
+        # self.pushButton_test.clicked.connect(self.find_point_in_line)
+        self.pushButton_test.clicked.connect(self.check_point)
         self.pushButton_test.clicked.connect(self.ema_func)
         self.pushButton_test.clicked.connect(self.main_signal_func)
 
@@ -622,7 +623,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         macd_signal_list = []
 
-
         find_plus_index_v = find_plus_index(value, size)
         find_minus_index_v = find_minus_index(value, size)
         if_value_after_is_negative_v = if_value_after_is_negative(value, find_plus_index_v)
@@ -751,232 +751,77 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # Запис списку, щоб потім можна було з ним працювати поза функцією
         self.main_signal_rsi = signal_list_rsi
 
-    def find_point_in_line(self):
-        global if_value_after_is_negative_func_line, if_value_after_is_positive_func_line
-
-        lines_signal_list = []
-
-        top_line_distance_diff = []
-        top_line_procent_diff = []
-
-        bottom_line_distance_diff = []
-        bottom_line_procent_diff = []
-        self.label_lines_ansver.setText('Neutral')
+    def find_point_in_line(self, x_find, y_find):
 
         self.lines()
-        near_line = self.near_line
-        proof_period = self.proof_period_line
-        proof_top = 0
-        proof_bot = 0
-
-        y_price_list = []
-        x_date_list = []
 
         top_x_start = self.top_line_start[0]
         top_y_start = self.top_line_start[1]
-        top_x_end = self.top_new_line_end[0]
+        top_x_end = self.top_new_line_end[0] + 1
         top_y_end = self.top_new_line_end[1]
-
-        top_diff_x = top_x_end - top_x_start
-        top_diff_y = top_y_end - top_y_start
-        top_step_1 = top_diff_x * abs(top_y_start)
-        top_step_2 = top_x_start * abs(top_diff_y)
-        top_value_1 = top_y_start - top_y_end
-        top_value_2 = top_x_start - top_x_end
 
         bottom_x_start = self.bottom_line_start[0]
         bottom_y_start = self.bottom_line_start[1]
-        bottom_x_end = self.bottom_new_line_end[0]
+        bottom_x_end = self.bottom_new_line_end[0] + 1
         bottom_y_end = self.bottom_new_line_end[1]
 
-        bottom_diff_x = bottom_x_end - bottom_x_start
-        bottom_diff_y = bottom_y_end - bottom_y_start
-        bottom_step_1 = bottom_diff_x * bottom_y_start
-        bottom_step_2 = bottom_x_start * bottom_diff_y
-        bottom_value_1 = bottom_y_start - bottom_y_end
-        bottom_value_2 = bottom_x_start - bottom_x_end
+        # x_find = len(self.df['Close'])
+        # y_find = self.df['Close'][-1]
 
-        # print('last price', self.df.Close[-1])
-        # print('top line', self.top_new_line_end[1])
-        # print('bottom line', self.bottom_new_line_end[1])
-        procent_for_top_line = self.df.Close[-1] / self.top_new_line_end[1]
-        top_diff_procent = procent_for_top_line - 100
-        procent_for_bottom_line = self.df.Close[-1] / self.bottom_new_line_end[1]
-        bottom_diff_procent = procent_for_bottom_line - 100
+        # print(top_x_start, 'x start')
+        # print(top_y_start, 'y start')
+        # print(top_x_end, 'x end')
+        # print(top_y_end, 'y end')
 
-        print(top_diff_procent)
-        print(bottom_diff_procent)
+        # Рівняння прямої для ТОП
 
-        for i in range(200 + 1):
+        dif_x_t_1 = (x_find - top_x_start)
+        dif_x_t_2 = (top_x_end - top_x_start)
+
+        dif_y_t_1 = (y_find - top_y_start)
+        dif_y_t_2 = (top_y_end - top_y_start)
+
+        step_1_t = (dif_x_t_1 / dif_x_t_2)
+        step_2_t = (dif_y_t_1 / dif_y_t_2)
+
+        # Рівняння прямої для БОТ
+
+        dif_x_b_1 = (x_find - bottom_x_start)
+        dif_x_b_2 = (bottom_x_end - bottom_x_start)
+
+        dif_y_b_1 = (y_find - bottom_y_start)
+        dif_y_b_2 = (bottom_y_end - bottom_y_start)
+
+        step_1_b = (dif_x_b_1 / dif_x_b_2)
+        step_2_b = (dif_y_b_1 / dif_y_b_2)
+
+        result_top = (step_1_t - step_2_t)
+        result_bot = (step_1_b - step_2_b)
+
+        # Якщо вище нижньої лінії то буде знак "-", якщо вище верхньої то "+", і навпаки
+
+        return result_top * 10, result_bot * 10
+
+    def check_point(self):
+        y_price_list = []
+        x_date_list = []
+        # print(self.df['Close'][-10:])
+
+        for i in range(10):
             if i == 0:
                 continue
+            value = len(self.df['Close'])
+            x_date_list.append((value + 1) - i)
+            y_price_list.append(self.df['Close'][-i])
 
-            x_find = len(self.df.values) - i
-            # x_find = len(self.df.values)
-            y_find = self.df.Close[- i]
-            # y_find = self.df.Close[-1]
-            top_result = (top_step_1 + top_step_2)
-            bottom_result = (bottom_step_1 + bottom_step_2)
-            # Значення росте. Якщо ціна ближче до лінії, значення збільшується, поки не стане 0. 0 і менше означає
-            # перетин
+        y_price_list.reverse()
+        x_date_list.reverse()
+        # Якщо вище нижньої лінії, то буде знак "-", якщо вище верхньої, то "+", і навпаки
 
-            top_result_for_top_line = top_value_1 * x_find + top_value_2 * y_find
-            bottom_resulr_for_bottom_line = bottom_value_1 * x_find + bottom_value_2 * y_find
-            y_price_list.append(y_find)
-            x_date_list.append(x_find)
-            top_line_distance_diff.append(top_result - top_result_for_top_line)
-            top_line_procent_diff.append(top_result_for_top_line * 100 / top_result)
+        for x, y in zip(x_date_list, y_price_list):
+            print(self.find_point_in_line(x, y))
+            print(x, y)
 
-            bottom_line_distance_diff.append(bottom_result - bottom_resulr_for_bottom_line)
-            bottom_line_procent_diff.append(bottom_resulr_for_bottom_line * 100 / bottom_result)
-
-        value = proof_period + 1
-        plus_near_line_value_list = []
-        minus_near_line_value_list = []
-        top_range_of_search = top_line_procent_diff[:value]
-        bot_range_of_search = bottom_line_procent_diff[:value]
-        # bot_range_of_search = [-13.753399985366173, -14.521852804071685, -14.348882677775933, -9.098132105077667,
-        #                        -9.690305906225916, -9.495370780859488]
-        # Top line
-        for i in top_range_of_search:
-            if i > 0:
-                plus_near_line_value_list.append(i)
-
-        for i in bot_range_of_search:
-            if i < 0:
-                minus_near_line_value_list.append(i)
-
-        top_index = top_range_of_search.index(min(top_range_of_search))
-        bot_index = bot_range_of_search.index(max(bot_range_of_search))
-
-        if self.checkBox_line.isChecked():
-            # Запис значення [' '] щоб список був пустим якщо жодна перевірка не пройде
-            lines_signal_list = ['Neutral']
-            self.label_lines_ansver.setText('Neutral')
-
-        if min(top_range_of_search) < near_line:
-            for i in range(len(top_range_of_search)):
-                if top_index - i <= 0:
-                    continue
-                if top_range_of_search[top_index - i - 1] > top_range_of_search[top_index - i]:
-                    proof_top += 1
-                    if proof_top >= proof_period:
-                        self.label_lines_ansver.setText('The price bounced off the resistance line')
-                        lines_signal_list = ['Sell']
-                else:
-                    self.label_lines_ansver.setText('Neutral')
-                    break
-        else:
-            print('Немає данних для ТОП')
-
-        if abs(max(bot_range_of_search)) < near_line:
-            for i in range(len(bot_range_of_search)):
-                if bot_index - i <= 0:
-                    continue
-                if bot_range_of_search[bot_index - i] > bot_range_of_search[bot_index - i - 1]:
-                    proof_bot += 1
-                    if proof_bot >= proof_period:
-                        self.label_lines_ansver.setText('The price bounced off the support line')
-                        lines_signal_list = ['Buy']
-                else:
-                    self.label_lines_ansver.setText('Neutral')
-                    break
-        else:
-            print('Немає данних для БОТ')
-        #     Підтвердження відскоку
-
-        find_minus_value_func_line = []
-        find_minus_index_func_line = []
-        find_plus_value_func_line = []
-        find_plus_index_func_line = []
-
-        top_line_procent_diff.reverse()
-        bottom_line_procent_diff.reverse()
-
-        # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
-
-        def find_minus_value_func(values):
-            for i in range(len(values) - proof_period):
-                if values[i] > 0:
-                    continue
-
-                flag = True
-                for n in range(1, proof_period + 1):
-                    if values[i + n] < 0:
-                        flag = False
-                        break
-                if flag:
-                    find_minus_value_func_line.append(values[i])
-                    find_minus_index_func_line.append(i)
-
-        find_minus_value_func(bottom_line_procent_diff)
-
-        def if_value_after_is_positive_func_line():
-            if len(find_minus_index_func_line) > 0:
-                marker = 'Down'
-                for m in bottom_line_procent_diff[find_minus_index_func_line[-1] + 1:]:
-                    if m < 0:
-                        marker = 'Neutral'
-                return marker
-            else:
-                print('Немає данних if_value_after_is_positive_func_line')
-
-        # 1 Функція пошуку позитивного числа після якого ряд негативних чисел
-        def find_plus_value_func(values):
-            for i in range(len(values) - proof_period):
-
-                if values[i] < 0:
-                    continue
-
-                flag = True
-                for n in range(1, proof_period + 1):
-                    if values[i + n] > 0:
-                        flag = False
-                        break
-                if flag:
-                    find_plus_value_func_line.append(values[i])
-                    find_plus_index_func_line.append(i)
-
-        find_plus_value_func(top_line_procent_diff)
-
-        def if_value_after_is_negative_func_line():
-            if len(find_plus_index_func_line) > 0:
-                marker = 'Up'
-                for m in top_line_procent_diff[find_plus_index_func_line[-1] + 1:]:
-                    if m > 0:
-                        marker = 'Neutral'
-                return marker
-            else:
-                print('Немає данних if_value_after_is_negative_func_line')
-
-        # Перевірки
-
-        if near_line >= top_diff_procent >= 0 and top_diff_procent < bottom_diff_procent:
-            self.label_lines_ansver.setText('Price near Line of resistance')
-            lines_signal_list = ['Sell']
-
-        if near_line >= bottom_diff_procent >= 0 and bottom_diff_procent < top_diff_procent:
-            self.label_lines_ansver.setText('Price near support line')
-            lines_signal_list = ['Buy']
-
-        if top_diff_procent < 0 and abs(top_diff_procent) < near_line:
-            self.label_lines_ansver.setText('Above the resistance line (UP)')
-            lines_signal_list = []
-
-        if bottom_diff_procent < 0 and abs(bottom_diff_procent) < near_line:
-            self.label_lines_ansver.setText('Below the support line (DOWN)')
-            lines_signal_list = []
-
-        if if_value_after_is_positive_func_line == 'Down':
-            self.label_lines_ansver.setText('The support line has been broken (DOWN)')
-            lines_signal_list = ['Sell']
-
-        if if_value_after_is_negative_func_line == 'Up':
-            self.label_lines_ansver.setText('The resistance line has been broken(UP)')
-            lines_signal_list = ['Buy']
-
-        # Запис списку, щоб потім можна було з ним працювати поза функцією
-        self.main_signal_lines = lines_signal_list
 
     def ema_func(self):
         signal_ema_list = []
