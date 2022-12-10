@@ -193,7 +193,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_test.clicked.connect(self.check_rsi)
         self.pushButton_test.clicked.connect(self.where_is_rsi)
         # self.pushButton_test.clicked.connect(self.find_point_in_line)
-        self.pushButton_test.clicked.connect(self.check_point)
+        self.pushButton_test.clicked.connect(self.check_point_in_line)
         self.pushButton_test.clicked.connect(self.ema_func)
         self.pushButton_test.clicked.connect(self.main_signal_func)
 
@@ -751,63 +751,24 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # Запис списку, щоб потім можна було з ним працювати поза функцією
         self.main_signal_rsi = signal_list_rsi
 
-    def find_point_in_line(self, x_find, y_find):
+    def check_point_in_line(self):
 
-        self.lines()
-
-        top_x_start = self.top_line_start[0]
-        top_y_start = self.top_line_start[1]
-        top_x_end = self.top_new_line_end[0] + 1
-        top_y_end = self.top_new_line_end[1]
-
-        bottom_x_start = self.bottom_line_start[0]
-        bottom_y_start = self.bottom_line_start[1]
-        bottom_x_end = self.bottom_new_line_end[0] + 1
-        bottom_y_end = self.bottom_new_line_end[1]
-
-        # x_find = len(self.df['Close'])
-        # y_find = self.df['Close'][-1]
-
-        # print(top_x_start, 'x start')
-        # print(top_y_start, 'y start')
-        # print(top_x_end, 'x end')
-        # print(top_y_end, 'y end')
-
-        # Рівняння прямої для ТОП
-
-        dif_x_t_1 = (x_find - top_x_start)
-        dif_x_t_2 = (top_x_end - top_x_start)
-
-        dif_y_t_1 = (y_find - top_y_start)
-        dif_y_t_2 = (top_y_end - top_y_start)
-
-        step_1_t = (dif_x_t_1 / dif_x_t_2)
-        step_2_t = (dif_y_t_1 / dif_y_t_2)
-
-        # Рівняння прямої для БОТ
-
-        dif_x_b_1 = (x_find - bottom_x_start)
-        dif_x_b_2 = (bottom_x_end - bottom_x_start)
-
-        dif_y_b_1 = (y_find - bottom_y_start)
-        dif_y_b_2 = (bottom_y_end - bottom_y_start)
-
-        step_1_b = (dif_x_b_1 / dif_x_b_2)
-        step_2_b = (dif_y_b_1 / dif_y_b_2)
-
-        result_top = (step_1_t - step_2_t)
-        result_bot = (step_1_b - step_2_b)
-
-        # Якщо вище нижньої лінії то буде знак "-", якщо вище верхньої то "+", і навпаки
-
-        return result_top * 10, result_bot * 10
-
-    def check_point(self):
         y_price_list = []
         x_date_list = []
-        # print(self.df['Close'][-10:])
+        top_line_diff = []
+        bottom_line_diff = []
 
-        for i in range(10):
+        def find_y_coords(x_find):
+            self.lines()
+
+            t_data = (self.top_line_start[1] - self.top_line_end[1]) / (self.top_line_start[0] - self.top_line_end[0])
+            b_data = (self.bottom_line_start[1] - self.bottom_line_end[1]) / (self.bottom_line_start[0] - self.bottom_line_end[0])
+            top_y = t_data * (x_find - self.top_line_start[0]) + self.top_line_start[1]
+            bot_y = b_data * (x_find - self.bottom_line_start[0]) + self.bottom_line_start[1]
+            return top_y, bot_y
+
+        # Отримання списків з цінами (y координати) та порядковим номером (x координати)
+        for i in range(30):
             if i == 0:
                 continue
             value = len(self.df['Close'])
@@ -816,12 +777,20 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         y_price_list.reverse()
         x_date_list.reverse()
-        # Якщо вище нижньої лінії, то буде знак "-", якщо вище верхньої, то "+", і навпаки
 
-        for x, y in zip(x_date_list, y_price_list):
-            print(self.find_point_in_line(x, y))
-            print(x, y)
+        # Отримання списків з різницями між ціною та лініями
+        for x, r in zip(x_date_list, range(len(x_date_list))):
+            top_line_diff.append(find_y_coords(x)[0] - y_price_list[r])
+            # print('TOP: Координати лінії ', find_y_coords(x)[0], "Координати ціни ", y_price_list[r], 'Різниця ',
+            #       find_y_coords(x)[0] - y_price_list[r])
+            bottom_line_diff.append(find_y_coords(x)[1] - y_price_list[r])
+            # print('BOT: Координати лінії ', find_y_coords(x)[1], "Координати ціни ", y_price_list[r], 'Різниця ',
+            #       find_y_coords(x)[1] - y_price_list[r])
 
+        print(top_line_diff)
+        # print(bottom_line_diff)
+
+        print(tendetion(top_line_diff))
 
     def ema_func(self):
         signal_ema_list = []
