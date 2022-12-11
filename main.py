@@ -22,7 +22,7 @@ def price_choise(price_choise_text):
     return price_choise_value
 
 
-def tendetion(points):
+def tendetion_split(points):
     res = list()
 
     tmp = list()
@@ -136,6 +136,17 @@ def if_value_before_is_negative(all_list, plus_value_index_list, proof_before):
     # MACD Tendetion
 
 
+def tendention_recognize(tendention_split):
+    tnd = []
+    value = tendention_split
+    for i in value:
+        if i[0] > i[-1]:
+            tnd.append('Down')
+        else:
+            tnd.append('Up')
+    return tnd
+
+
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
@@ -154,7 +165,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.main_signal_ema = None
         self.main_signal_rsi = None
         self.main_signal_lines = None
-        self.main_signal_macd =None
+        self.main_signal_macd = None
 
         # КІНЕЦЬ ГОЛОВНІ СИГНАЛИ!!!!
 
@@ -303,7 +314,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             # self.check_macd()
             self.check_rsi()
             self.where_is_rsi()
-            self.find_point_in_line()
             self.ema_func()
             self.main_signal_func()
             print(self.company_name)
@@ -635,7 +645,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         #     tendention
         def macd_tendention():
 
-            if tendetion(value)[-1][0] > tendetion(value)[-1][-1]:
+            if tendetion_split(value)[-1][0] > tendetion_split(value)[-1][-1]:
                 self.label_macd_tendetion_ansver.setText('falling')
                 macd_signal_list.append('Sell')
             else:
@@ -733,7 +743,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     signal_list_rsi.append('Neutral')
 
         def rsi_tendention_func():
-            if tendetion(points)[-1][0] > tendetion(points)[-1][-1]:
+            if tendetion_split(points)[-1][0] > tendetion_split(points)[-1][-1]:
                 self.label_rsi_tendetion_ansver.setText('Value RSI falling')
                 signal_list_rsi.append('Sell')
                 return 'Sell'
@@ -758,6 +768,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_line_diff = []
         bottom_line_diff = []
 
+        self.main_signal_lines = 'Neutral'
+        self.label_lines_ansver.setText('Neutral')
+        proof_period = self.horizontalSlider_proof_period_line.value()
+        near_line_value = self.horizontalSlider_range_line.value()
+
         def find_y_coords(x_find):
             self.lines()
 
@@ -768,7 +783,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             return top_y, bot_y
 
         # Отримання списків з цінами (y координати) та порядковим номером (x координати)
-        for i in range(30):
+        for i in range(10):
             if i == 0:
                 continue
             value = len(self.df['Close'])
@@ -787,10 +802,98 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             # print('BOT: Координати лінії ', find_y_coords(x)[1], "Координати ціни ", y_price_list[r], 'Різниця ',
             #       find_y_coords(x)[1] - y_price_list[r])
 
-        print(top_line_diff)
-        # print(bottom_line_diff)
+        if self.if_use_lines == 'True':
+            self.price_near_line(top_line_diff, proof_period, near_line_value)
+            self.price_near_line(bottom_line_diff, proof_period, near_line_value)
 
-        print(tendetion(top_line_diff))
+    def price_near_line(self, top_line_diff, proof, near_value):
+
+        signal_line_list = []
+
+        value = tendetion_split(top_line_diff)
+        rebound_value_split = value[-2:]
+        fake_rebound_value_split = value[-4:]
+
+        rebound_tnd = tendention_recognize(rebound_value_split)
+        fake_rebount = tendention_recognize(fake_rebound_value_split)
+
+        top_y = self.top_new_line_end[1]
+        bot_y = self.bottom_new_line_end[1]
+        price_y = self.df['Close'][-1]
+        where_price = None
+
+        if top_y > price_y > bot_y:
+            print('Ціна в торговому діапазоні')
+            self.label_lines_ansver.setText('The price is in the corridor')
+            signal_line_list.append('Neutral')
+            where_price = 'Midle'
+
+        if price_y > top_y:
+            print('Ціна над лінією опору')
+            self.label_lines_ansver.setText('The price is above the resistance line')
+            where_price = 'Up'
+
+        if price_y < bot_y:
+            print('Ціна під лінією підтримки')
+            self.label_lines_ansver.setText('the price is below the support line')
+            where_price = 'Down'
+
+        if rebound_tnd[0] == 'Down':
+            if min(rebound_value_split[0]) and min(rebound_value_split[1]) > 0:
+                if min(rebound_value_split[0]) == rebound_value_split[0][-1]:
+                    if min(rebound_value_split[0]) <= near_value:
+                        if len(rebound_value_split[1]) >= proof:
+                            if where_price == 'Midle':
+                                print('Відскок від лінії опору вниз')
+                                self.label_lines_ansver.setText('Bounce from the resistance line')
+                                signal_line_list.append('Sell')
+
+        if rebound_tnd[0] == 'Up':
+            if max(rebound_value_split[0]) and max(rebound_value_split[1]) < 0:
+                if max(rebound_value_split[0]) == rebound_value_split[0][-1]:
+                    if abs(min(rebound_value_split[0])) <= near_value:
+                        if len(rebound_value_split[1]) >= proof:
+                            print('Відскок від лінії підтримки вверх')
+                            self.label_lines_ansver.setText('Bounce from the support line')
+                            signal_line_list.append('Buy')
+
+        if fake_rebount[0] == 'Down':
+            if where_price == 'Midle':
+                for i in range(len(fake_rebound_value_split)):
+                    for x in fake_rebound_value_split[i]:
+                        if x < 0:
+                            if fake_rebound_value_split[0][0] > 0 and fake_rebound_value_split[-1][-1] > 0:
+                                print('Фейковий пробой лінії ціною з низу вверх, ціна повернулась вниз під лінію')
+                                self.label_lines_ansver.setText('Fake breakdown resistance line')
+                                signal_line_list.append('Sell')
+                                break
+
+        if fake_rebount[0] == 'Up':
+            if where_price == 'Down':
+                for i in range(len(fake_rebound_value_split)):
+                    for x in fake_rebound_value_split[i]:
+                        if x > 0:
+                            if fake_rebound_value_split[0][0] < 0 and fake_rebound_value_split[-1][-1] < 0:
+                                print('Фейковий пробой лінію ціною з верху вниз, ціна повернулась вверх над лінією')
+                                self.label_lines_ansver.setText('Fake breakdown support line')
+                                signal_line_list.append('Buy')
+                                break
+
+        if rebound_tnd[-1] == 'Down':
+            if near_value > rebound_value_split[-1][-1] > 0:
+                print('Ціна наближається до лінії з низу вверх')
+                self.label_lines_ansver.setText('The price is approaching the resistance line')
+                signal_line_list.append('Sell')
+        else:
+            if rebound_value_split[-1][-1] < 0 and abs(rebound_value_split[-1][-1]) < near_value:
+                self.label_lines_ansver.setText('The price is approaching the support line')
+                print('Ціна наближається до лінії зверху вниз')
+                signal_line_list.append('Buy')
+
+        if len(signal_line_list) < 1:
+            self.main_signal_lines = 'Neutral'
+        else:
+            self.main_signal_lines = signal_line_list
 
     def ema_func(self):
         signal_ema_list = []
@@ -905,8 +1008,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         for i in self.main_signal_rsi:
             main_signal_list.append(i)
 
-        # for i in self.main_signal_lines:
-        #     main_signal_list.append(i)
+        for i in self.main_signal_lines:
+            main_signal_list.append(i)
 
         buy_marker = None
         sell_marker = None
