@@ -484,7 +484,7 @@ class Ui_MainWindow(object):
         self.label_rsi_tendetion_question.setText(_translate("MainWindow", "Are RSI values rising or falling?- "))
         self.label_rsi_tendetion_ansver.setText(_translate("MainWindow", "No data"))
         self.groupBox_16.setTitle(_translate("MainWindow", "Line signal"))
-        self.label_lines_question.setText(_translate("MainWindow", "Price near the line?"))
+        self.label_lines_question.setText(_translate("MainWindow", "Line:"))
         self.label_lines_ansver.setText(_translate("MainWindow", "No data"))
         self.groupBox_14.setTitle(_translate("MainWindow", "Total:"))
         self.label_6.setText(_translate("MainWindow", "Buy points:"))

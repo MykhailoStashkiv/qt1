@@ -331,7 +331,7 @@
             </widget>
             <widget class="QLabel" name="label_lines_question">
              <property name="text">
-              <string>Price near the line?</string>
+              <string>Line:</string>
              </property>
             </widget>
             <widget class="QLabel" name="label_lines_ansver">

@@ -290,6 +290,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        df_test = self.df
         # self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
 
         self.if_you_use_function_func()
@@ -646,10 +647,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         def macd_tendention():
 
             if tendetion_split(value)[-1][0] > tendetion_split(value)[-1][-1]:
-                self.label_macd_tendetion_ansver.setText('falling')
+                self.label_macd_tendetion_ansver.setText('MACD value falling')
                 macd_signal_list.append('Sell')
             else:
-                self.label_macd_tendetion_ansver.setText('rissing')
+                self.label_macd_tendetion_ansver.setText('MACD value rissing')
                 macd_signal_list.append('Buy')
 
         # where is macd
@@ -768,7 +769,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_line_diff = []
         bottom_line_diff = []
 
-        self.main_signal_lines = 'Neutral'
         self.label_lines_ansver.setText('Neutral')
         proof_period = self.horizontalSlider_proof_period_line.value()
         near_line_value = self.horizontalSlider_range_line.value()
@@ -805,12 +805,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if self.if_use_lines == 'True':
             self.price_near_line(top_line_diff, proof_period, near_line_value)
             self.price_near_line(bottom_line_diff, proof_period, near_line_value)
+        else:
+            self.main_signal_lines = []
 
-    def price_near_line(self, top_line_diff, proof, near_value):
+    def price_near_line(self, line_diff, proof, near_value):
 
-        signal_line_list = []
+        lines_signal_list = []
 
-        value = tendetion_split(top_line_diff)
+        value = tendetion_split(line_diff)
         rebound_value_split = value[-2:]
         fake_rebound_value_split = value[-4:]
 
@@ -825,7 +827,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if top_y > price_y > bot_y:
             print('Ціна в торговому діапазоні')
             self.label_lines_ansver.setText('The price is in the corridor')
-            signal_line_list.append('Neutral')
             where_price = 'Midle'
 
         if price_y > top_y:
@@ -835,7 +836,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if price_y < bot_y:
             print('Ціна під лінією підтримки')
-            self.label_lines_ansver.setText('the price is below the support line')
+            self.label_lines_ansver.setText('The price is below the support line')
             where_price = 'Down'
 
         if rebound_tnd[0] == 'Down':
@@ -846,7 +847,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             if where_price == 'Midle':
                                 print('Відскок від лінії опору вниз')
                                 self.label_lines_ansver.setText('Bounce from the resistance line')
-                                signal_line_list.append('Sell')
+                                lines_signal_list.append('Neutral')
 
         if rebound_tnd[0] == 'Up':
             if max(rebound_value_split[0]) and max(rebound_value_split[1]) < 0:
@@ -855,7 +856,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         if len(rebound_value_split[1]) >= proof:
                             print('Відскок від лінії підтримки вверх')
                             self.label_lines_ansver.setText('Bounce from the support line')
-                            signal_line_list.append('Buy')
+                            lines_signal_list.append('Buy')
 
         if fake_rebount[0] == 'Down':
             if where_price == 'Midle':
@@ -865,7 +866,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             if fake_rebound_value_split[0][0] > 0 and fake_rebound_value_split[-1][-1] > 0:
                                 print('Фейковий пробой лінії ціною з низу вверх, ціна повернулась вниз під лінію')
                                 self.label_lines_ansver.setText('Fake breakdown resistance line')
-                                signal_line_list.append('Sell')
+                                lines_signal_list.append('Sell')
                                 break
 
         if fake_rebount[0] == 'Up':
@@ -876,24 +877,24 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             if fake_rebound_value_split[0][0] < 0 and fake_rebound_value_split[-1][-1] < 0:
                                 print('Фейковий пробой лінію ціною з верху вниз, ціна повернулась вверх над лінією')
                                 self.label_lines_ansver.setText('Fake breakdown support line')
-                                signal_line_list.append('Buy')
+                                lines_signal_list.append('Buy')
                                 break
 
         if rebound_tnd[-1] == 'Down':
             if near_value > rebound_value_split[-1][-1] > 0:
                 print('Ціна наближається до лінії з низу вверх')
                 self.label_lines_ansver.setText('The price is approaching the resistance line')
-                signal_line_list.append('Sell')
+                lines_signal_list.append('Sell')
         else:
             if rebound_value_split[-1][-1] < 0 and abs(rebound_value_split[-1][-1]) < near_value:
                 self.label_lines_ansver.setText('The price is approaching the support line')
                 print('Ціна наближається до лінії зверху вниз')
-                signal_line_list.append('Buy')
+                lines_signal_list.append('Buy')
 
-        if len(signal_line_list) < 1:
-            self.main_signal_lines = 'Neutral'
-        else:
-            self.main_signal_lines = signal_line_list
+        if len(lines_signal_list) < 1:
+            lines_signal_list.append('Neutral')
+
+        self.main_signal_lines = lines_signal_list
 
     def ema_func(self):
         signal_ema_list = []
@@ -997,19 +998,24 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def main_signal_func(self):
         main_signal_list = []
+        print(main_signal_list)
         main_marker = None
 
         for i in self.main_signal_ema:
             main_signal_list.append(i)
+        print(main_signal_list)
 
         for i in self.main_signal_macd:
             main_signal_list.append(i)
+        print(main_signal_list)
 
         for i in self.main_signal_rsi:
             main_signal_list.append(i)
+        print(main_signal_list)
 
         for i in self.main_signal_lines:
             main_signal_list.append(i)
+        print(main_signal_list)
 
         buy_marker = None
         sell_marker = None
