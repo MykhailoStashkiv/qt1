@@ -1,12 +1,14 @@
 import json
 import sys
-from PyQt5.QtWidgets import QApplication, QMainWindow
+from PyQt5.QtWidgets import QApplication, QMainWindow, QWidget, QVBoxLayout, QLabel
 
 from config import Config
 from MainWindow import *
 import finplot as fplt
 import yfinance
 import numpy as np
+from datetime import date
+from settings_form import Ui_Settings_form
 
 
 def price_choise(price_choise_text):
@@ -47,7 +49,7 @@ def tendetion_split(points):
 
 
 def find_plus_index(all_list, size):
-    find_plus_index = []
+    find_plus_index_i = []
 
     for i in range(len(all_list) - size):
 
@@ -60,8 +62,8 @@ def find_plus_index(all_list, size):
                 flag = False
                 break
         if flag:
-            find_plus_index.append(i)
-    return find_plus_index
+            find_plus_index_i.append(i)
+    return find_plus_index_i
 
     # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
 
@@ -196,31 +198,28 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.bottom_trend_line_use = True
         self.setupUi(self)
 
-        # self.pushButton_test.clicked.connect(self.where_is_price)
-
         self.pushButton_test.clicked.connect(self.get_input_setting)
         self.pushButton_test.clicked.connect(self.main_macd_func)
         self.pushButton_test.clicked.connect(self.check_rsi)
         self.pushButton_test.clicked.connect(self.main_rsi_func)
-        # self.pushButton_test.clicked.connect(self.find_point_in_line)
         self.pushButton_test.clicked.connect(self.main_line_func)
         self.pushButton_test.clicked.connect(self.main_ema_func)
         self.pushButton_test.clicked.connect(self.main_signal_func)
 
         self.pushButton_show_graph.clicked.connect(fplt.close)
         self.pushButton_show_graph.clicked.connect(self.get_input_setting)
-        self.pushButton_show_graph.clicked.connect(self.add_line)
+        self.pushButton_show_graph.clicked.connect(self.show_graf)
         self.pushButton_show_graph.clicked.connect(fplt.show)
 
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
 
         self.pushButton_cycle.clicked.connect(self.cycle_mod)
+        self.pushButton_settings.clicked.connect(self.open_settings_window)
 
         self.horizontalSlider_top_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_bottom_line.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_macd.valueChanged.connect(self.slider_value_set_text)
-        self.horizontalSlider_rsi.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_macd_before.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_when_macd_cross.valueChanged.connect(self.slider_value_set_text)
         self.horizontalSlider_range_line.valueChanged.connect(self.slider_value_set_text)
@@ -313,7 +312,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # company_list = company_lines_str
         for i in company_list:
             self.df = yfinance.download(i, period=self.get_period, interval=self.get_interval)
-            print('************ ', i, ' ************')
+            print('************ ', i, 'Period: ', self.get_period, 'Interval: ', self.get_interval, '************')
+            print('Resistance line: ', self.horizontalSlider_top_line.value(), 'Support line: ',
+                  self.horizontalSlider_bottom_line.value())
             print('MAIN SIGNAL', self.main_signal_func())
             print('EMA 200 Signal', self.main_ema_func())
             print('MACD Signal', self.main_macd_func())
@@ -321,6 +322,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             print('Lines signal', self.main_line_func())
             print('************************************')
         f.close()
+
+    def open_settings_window(self):
+        self.wnd_open_settings()
 
     def get_company_name_text(self):
         self.company_name = self.comboBox_favorite_company.currentText()
@@ -341,11 +345,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # Вибір ціни для нижньої лінії
         self.price_choise_text_bottom = self.comboBox_bottom_line_price.currentText()
         self.price_choise_value_bottom = price_choise(self.price_choise_text_bottom)
-        self.proof = self.horizontalSlider_macd.value()
-        self.overbought = self.spinBox_overbought.value()
-        self.oversold = self.spinBox_oversold.value()
-        self.period_rsi = self.horizontalSlider_rsi.value()
-        self.proof_period_before_macd = self.horizontalSlider_macd_before.value()
+
+        self.overbought = self.rsi_settings['Overbought']
+        self.oversold = self.rsi_settings['Oversold']
+        self.period_rsi = self.rsi_settings['Period']
+
+        self.proof_period_before_macd = self.macd_settings['Range to last crossing']
+        self.proof = self.macd_settings['Proof period MACD']
+
         self.near_line = self.horizontalSlider_range_line.value()
         self.proof_period_line = self.horizontalSlider_proof_period_line.value()
         self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
@@ -364,7 +371,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         macd_proof = str(self.horizontalSlider_macd.value())
         top = str(self.horizontalSlider_top_line.value())
         bottom = str(self.horizontalSlider_bottom_line.value())
-        rsi = str(self.horizontalSlider_rsi.value())
         before = str(self.horizontalSlider_macd_before.value())
         range_of_find = str(self.horizontalSlider_when_macd_cross.value())
         range_line = str(self.horizontalSlider_range_line.value())
@@ -372,7 +378,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.label_top_line.setText('Candles: ' + top)
         self.label_bottom_line.setText('Candles: ' + bottom)
         self.label_macd_slider.setText('Proof period for MACD : ' + macd_proof)
-        self.label_rsi.setText('Period: ' + rsi)
         self.label_before.setText('Range to last crossing: ' + before)
         self.label_9.setText(' Range of search (When MACD Cross): ' + range_of_find)
         self.label_range_line.setText('The range between the price and the line (%): ' + range_line)
@@ -403,13 +408,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.config.favorite_company_list.pop(index_item)
             self.config.update()
 
-    def relative_max_func(self, size, price_choise):
+    def relative_max_func(self, size, price_choise_v):
 
         def get_price_list():
             max_list = list()
             list_size = len(self.df.index)
             for i_max in range(list_size):
-                max_list.append(self.df.values[i_max][price_choise])
+                max_list.append(self.df.values[i_max][price_choise_v])
             return max_list
 
         amax = []
@@ -473,10 +478,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.comboBox_bottom_line_price.setEnabled(False)
 
     # Функція додавання лінії на графік
-    def add_line(self):
-        one_ema = self.spinBox_macd_12ema.value()
-        two_ema = self.spinBox_macd_26ema.value()
-        signal_line = self.spinBox_sigan_line.value()
+    def show_graf(self):
+        one_ema = self.macd_settings['1EMA']
+        two_ema = self.macd_settings['2EMA']
+        signal_line = self.macd_settings['Signal line']
 
         # rmax = self.relative_max_func(self.horizontalSlider_top_line.value(), self.price_choise_value_top)
         # rmin = self.relative_min_func(self.horizontalSlider_bottom_line.value(), self.price_choise_value_bottom)
@@ -619,11 +624,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.label_macd_tendetion_ansver.setText('Neutral')
         self.label_where_macd_ansver.setText('Neutral')
 
-        one_ema = self.spinBox_macd_12ema.value()
-        two_ema = self.spinBox_macd_26ema.value()
-        signal_line = self.spinBox_sigan_line.value()
-        when_macd_cross = self.horizontalSlider_when_macd_cross.value()
-        proof_macd_period_before = self.horizontalSlider_macd_before.value()
+        one_ema = self.macd_settings['1EMA']
+        two_ema = self.macd_settings['2EMA']
+        signal_line = self.macd_settings['Signal line']
+
+        when_macd_cross = self.macd_settings['When MACD cross']
+        proof_macd_period_before = self.macd_settings['Range to last crossing']
+        size = self.macd_settings['Proof period MACD']
 
         macd = self.df.Close.ewm(span=one_ema).mean() - self.df.Close.ewm(span=two_ema).mean()
         signal = macd.ewm(span=signal_line).mean()
@@ -637,7 +644,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             macd_list.append((i, self.df['macd_diff'].values[i]))
         for i in macd_list:
             macd_value.append(i[1])
-        size = self.horizontalSlider_macd.value()
+
         value = macd_value
 
         macd_signal_list = []
@@ -859,6 +866,18 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_lines_ansver.setText('The price is below the support line')
             where_price = 'Down'
 
+        if rebound_tendention_recognize_top[-1] == 'Down':
+            if near_value > value_for_rebound_split_top[-1][-1] > 0:
+                print('Ціна наближається до лінії з низу вверх')
+                self.label_lines_ansver.setText('The price is approaching the resistance line')
+                lines_signal_list.append('Sell')
+
+        if rebound_tendention_recognize_bottom[-1] == 'Up':
+            if value_for_rebound_split_bottom[-1][-1] < 0 and abs(value_for_rebound_split_bottom[-1][-1]) < near_value:
+                self.label_lines_ansver.setText('The price is approaching the support line')
+                print('Ціна наближається до лінії зверху вниз')
+                lines_signal_list.append('Buy')
+
         if rebound_tendention_recognize_top[0] == 'Down':
             if min(value_for_rebound_split_top[0]) and min(value_for_rebound_split_top[1]) > 0:
                 if min(value_for_rebound_split_top[0]) == value_for_rebound_split_top[0][-1]:
@@ -883,11 +902,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 for i in range(len(value_for_fake_rebound_split_top)):
                     for x in value_for_fake_rebound_split_top[i]:
                         if x < 0:
-                            if value_for_fake_rebound_split_top[0][0] > 0 and value_for_fake_rebound_split_top[-1][-1] > 0:
+                            if value_for_fake_rebound_split_top[0][0] > 0 and\
+                                    value_for_fake_rebound_split_top[-1][-1] > 0:
                                 print('Фейковий пробой лінії ціною з низу вверх, ціна повернулась вниз під лінію')
                                 self.label_lines_ansver.setText('Fake breakdown resistance line')
                                 lines_signal_list.append('Sell')
                                 break
+                    break
 
         if fake_rebount_tendention_recognize_bottom[0] == 'Up':
             if where_price == 'Down':
@@ -900,17 +921,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                                 self.label_lines_ansver.setText('Fake breakdown support line')
                                 lines_signal_list.append('Buy')
                                 break
-
-        if rebound_tendention_recognize_top[-1] == 'Down':
-            if near_value > value_for_rebound_split_top[-1][-1] > 0:
-                print('Ціна наближається до лінії з низу вверх')
-                self.label_lines_ansver.setText('The price is approaching the resistance line')
-                lines_signal_list.append('Sell')
-        else:
-            if value_for_rebound_split_bottom[-1][-1] < 0 and abs(value_for_rebound_split_bottom[-1][-1]) < near_value:
-                self.label_lines_ansver.setText('The price is approaching the support line')
-                print('Ціна наближається до лінії зверху вниз')
-                lines_signal_list.append('Buy')
+                    break
 
         if len(lines_signal_list) < 1:
             lines_signal_list.append('Neutral')
@@ -1023,6 +1034,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def main_signal_func(self):
         main_signal_list = []
         main_marker = None
+        self.textBrowser_all_info.setText('_Hello_trader_')
         #
         for i in self.main_signal_ema:
             main_signal_list.append(i)
@@ -1038,7 +1050,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         #
         buy_marker = None
         sell_marker = None
-        neutral_marker = None
+        # neutral_marker = None
 
         for i in main_signal_list:
             if i == 'Sell':
@@ -1064,6 +1076,24 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         self.label_main_signal.setText(main_marker)
 
+        com_name = 'Company ' + self.company_name + " "
+        price_now = 'Price ' + str(self.df['Close'][-1]) + " "
+        today = 'Today ' + str(date.today()) + " "
+        interval = 'Interval ' + str(self.comboBox_interval.currentText()) + " "
+        period = 'Period ' + str(self.comboBox_period.currentText()) + " "
+        top_line = 'Resistance line ' + str(self.horizontalSlider_top_line.value()) + " "
+        bottom_line = 'Support line ' + str(self.horizontalSlider_bottom_line.value()) + " "
+        near_line_value = '"Near" value ' + str(self.horizontalSlider_range_line.value()) + " "
+
+        ryadok_1 = com_name + price_now + today
+        ryadok_2 = interval + period
+        ryadok_3 = top_line + bottom_line
+        ryadok_4 = near_line_value
+
+        my_list = [ryadok_1, ryadok_2, ryadok_3, ryadok_4]
+        for i in my_list:
+            self.textBrowser_all_info.append(i)
+
         if sell_marker is None and buy_marker is None:
             self.label_main_signal.setText('Neutral')
 
@@ -1071,13 +1101,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def standrt_setting(self):
         self.horizontalSlider_macd.setValue(10)
-        self.horizontalSlider_rsi.setValue(14)
-        self.spinBox_macd_12ema.setValue(12)
-        self.spinBox_macd_26ema.setValue(26)
-        self.spinBox_sigan_line.setValue(9)
         self.spinBox_period.setValue(1)
-        self.spinBox_overbought.setValue(70)
-        self.spinBox_oversold.setValue(30)
         self.comboBox_interval.setCurrentText('1d')
         self.comboBox_period.setCurrentText('y')
         self.comboBox_top_line_price.setCurrentText('High')
