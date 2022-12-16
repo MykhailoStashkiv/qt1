@@ -154,6 +154,34 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
 
+        self.bot_line_candles = None
+        self.top_line_candles = None
+        self.when_macd_cross = None
+        self.size = None
+        self.quick_ema = None
+        self.slow_ema = None
+        self.signal_line = None
+
+        wnd_list = [
+            'setting'
+        ]
+
+        self.subwindows = {}
+        for wnd in wnd_list:
+            self.subwindows[wnd] = SubWindow()
+
+        # Налаштування MACD
+        self.macd_settings = {'1EMA': 12, '2EMA': 26, 'Signal line': 9, 'When MACD cross': 10, 'Proof period MACD': 1,
+                              'Range to last crossing': 1}
+        # Налаштування RSI
+        self.rsi_settings = {'Period': 14, 'Overbought': 70, 'Oversold': 30}
+        # Налаштування для ліній
+        self.line_settings = {'Range between': 1, 'Proof period': 2, 'Resistance candles': 21, 'Support candles': 25,
+                              'Resistance price': 'Close', 'Support price': 'Close'}
+
+        self.clear_companyt_list = []
+        self.signal = []
+
         # Змінні які активовують функцію, їх перезаписується на True / False
         self.df = None
         self.if_use_macd_tendention = None
@@ -385,76 +413,123 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         where_rsi_cb_dictionary = {'RSI overbought': 'Sell', 'RSI oversold': 'Buy'}
         rsi_tendention_cb_dictionary = {'Value RSI falling': 'Sell', 'Value RSI rising': 'Buy'}
 
-        company_list = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
-                        'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD',
-                        'INTC',
-                        'SBUX', 'SNY', 'INTU', 'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD',
-                        'VRTX', 'REGN',
-                        'CHTR', 'BKNG', 'MRNA', 'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO',
-                        'MRK',
-                        'NVO', 'PEP', 'GEN', 'ASML', 'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD',
-                        'CSCO',
-                        'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
-        # for i in range(len(base)):
-        #     if base[i]["ACT Symbol"].count('$') == 0 and base[i]["ACT Symbol"].count('.') == 0 and base[i]["ACT Symbol"].count("'") == 0:
-        #         self.df = yfinance.download(base[i]["ACT Symbol"], period=self.get_period, interval=self.get_interval)
-        #         print('************ ', base[i]["ACT Symbol"], 'Period: ', self.get_period, 'Interval: ', self.get_interval, '************')
-        #         self.main_ema_func()
-        #         self.main_macd_func()
-        #         self.main_rsi_func()
-        #         self.main_line_func()
-        #
-        #
-        #     marker = True
+        # company_list = ['A', 'AA', 'AAC', 'AAN', 'AAP', 'AAT', 'AB', 'ABB', 'ABBV', 'ABC', 'ABEV', 'ABG', 'ABM', 'ABR',
+        #                 'ABT', 'ACCO', 'ACI', 'ACM', 'ACN', 'ACP', 'ACRE', 'ACT', 'ADC', 'ADM', 'ADPT', 'ADT', 'ADX',
+        #                 'AEE', 'AEG', 'AEL', 'AEM', 'AEO', 'AEP', 'AER', 'AES', 'AFB', 'AFG', 'AFGE', 'AFL','AFM',
+        #                 'AFT', 'AG', 'AGCO', 'AGD', 'AGI', 'AGM', 'AGO', 'AGRO', 'AGX', 'AHH', 'AHT', 'AI', 'AIB', 'AIF',
+        #                 'AIG', 'AIN', 'AIR', 'AIT', 'AIV', 'AIZ', 'AJG', 'AKR', 'AL', 'ALB', 'ALE', 'ALEX', 'ALG', 'ALK',
+        #                 'ALL', 'ALLE', 'ALLY', 'ALR', 'ALSN', 'ALV', 'ALX', 'AM', 'AMC', 'AME', 'AMG']
 
-        for i in company_list:
-            self.df = yfinance.download(i, period=self.get_period,interval=self.get_interval)
-            print('************ ',i, 'Period: ', self.get_period, 'Interval: ',self.get_interval, '************')
-            self.main_ema_func()
-            self.main_macd_func()
-            self.main_rsi_func()
-            self.main_line_func()
+        for i in range(len(base)):
+            print(base[i]["ACT Symbol"])
+            try:
+                self.df = yfinance.download(base[i]["ACT Symbol"], period=self.get_period, interval=self.get_interval)
+                if self.df['Close'][-1] > 0:
+                    print('************ ', i, 'Period: ', self.get_period, 'Interval: ', self.get_interval,
+                          '************')
+                    try:
+                        self.main_ema_func()
+                    except:
+                        print('Error main ema')
+                    try:
+                        self.main_macd_func()
+                    except:
+                        print('Error MACD')
+                    try:
+                        self.main_rsi_func()
+                    except:
+                        print('Error RSI')
+                    try:
+                        self.main_line_func()
+                    except:
+                        print('Error line')
+            except:
+                print('Error',base[i]["ACT Symbol"] )
+
+        # for i in company_list:
+        #     self.df = yfinance.download(i, period=self.get_period, interval=self.get_interval)
+        #     print('************ ', i, 'Period: ', self.get_period, 'Interval: ', self.get_interval, '************')
+        #     try:
+        #         self.main_ema_func()
+        #     except:
+        #         print('Error main ema')
+        #     try:
+        #         self.main_macd_func()
+        #     except:
+        #         print('Error MACD')
+        #     try:
+        #         self.main_rsi_func()
+        #     except:
+        #         print('Error RSI')
+        #     try:
+        #         self.main_line_func()
+        #     except:
+        #         print('Error line')
 
             marker = True
+            try:
+                if self.fm_if_use_ema == 'True':
+                    if main_ema_cd_dictionary[self.comboBox_fm_ema_signal.currentText()] != self.main_signal_ema[0]:
+                        marker = False
+            except:
+                print('Помилка перевірки')
 
-            if self.fm_if_use_ema == 'True':
-                if main_ema_cd_dictionary[self.comboBox_fm_ema_signal.currentText()] != self.main_signal_ema[0]:
-                    marker = False
+            try:
+                if self.fm_if_use_where_is_macd == 'True':
+                    if where_macd_cb_dictionary[self.comboBox_fm_where_is_macd.currentText()] != self.main_signal_macd[0]:
+                        marker = False
+            except:
+                print('Помилка перевірки')
 
-            if self.fm_if_use_where_is_macd == 'True':
-                if where_macd_cb_dictionary[self.comboBox_fm_where_is_macd.currentText()] != self.main_signal_macd[0]:
-                    marker = False
+            try:
+                if self.fm_if_use_macd_cross == 'True':
+                    if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != self.main_signal_macd[1]:
+                        marker = False
+            except:
+                print('Помилка перевірки')
+            try:
+                if self.fm_if_use_macd_tendention == 'True':
+                    if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()] \
+                            != self.main_signal_macd[2]:
+                        marker = False
+            except:
+                print('Помилка перевірки')
 
-            if self.fm_if_use_macd_cross == 'True':
-                if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != self.main_signal_macd[1]:
-                    marker = False
+            try:
+                if self.fm_if_use_where_is_rsi == 'True':
+                    if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != self.main_signal_rsi[0]:
+                        marker = False
+            except:
+                print('Помилка перевірки')
 
-            if self.fm_if_use_macd_tendention == 'True':
-                if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()] \
-                        != self.main_signal_macd[2]:
-                    marker = False
+            try:
+                if self.fm_if_use_rsi_tendention == 'True':
+                    if rsi_tendention_cb_dictionary[self.comboBox_fm_rsi_tendention.currentText()] != \
+                            self.main_signal_rsi[1]:
+                        marker = False
+            except:
+                print('Помилка перевірки')
+            try:
+                if self.fm_if_use_lines == 'True':
+                    if self.comboBox_fm_lines.currentText() != self.fm_line_special[0]:
+                        marker = False
+            except:
+                print('Помилка перевірки')
 
-            if self.fm_if_use_where_is_rsi == 'True':
-                if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != self.main_signal_rsi[0]:
-                    marker = False
 
-            if self.fm_if_use_rsi_tendention == 'True':
-                if rsi_tendention_cb_dictionary[self.comboBox_fm_rsi_tendention.currentText()] != \
-                        self.main_signal_rsi[1]:
-                    marker = False
-
-            if self.fm_if_use_lines == 'True':
-                if self.comboBox_fm_lines.currentText() != self.fm_line_special[0]:
-                    marker = False
 
             if marker:
                 print(i, 'TRUE за всіми критеріями')
+                self.signal.append(i)
+
+        print(self.signal)
 
         # print(where_macd_cb_dictionary[self.comboBox_fm_where_is_macd.currentText()])
         # print(self.main_signal_ema, 'ema')
         # print(self.main_signal_macd, 'macd')
         # print(self.main_signal_rsi, 'rsi')
         # print(self.fm_line_special, 'line')
+
 
     def fm_if_you_use_func(self):
         if self.checkBox_fm_ema.isChecked():
@@ -984,6 +1059,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # print(self.oversold)
         # print(self.main_signal_rsi)
         # Запис списку, щоб потім можна було з ним працювати поза функцією
+
         self.main_signal_rsi = signal_list_rsi
 
         return signal_list_rsi
@@ -1171,6 +1247,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if len(lines_signal_list) < 1:
             lines_signal_list.append('Neutral')
+
+        if len(self.fm_line_special) < 1:
+            self.fm_line_special.append('Neutral')
 
         self.main_signal_lines = lines_signal_list
         return lines_signal_list
