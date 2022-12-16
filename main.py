@@ -385,25 +385,35 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         where_rsi_cb_dictionary = {'RSI overbought': 'Sell', 'RSI oversold': 'Buy'}
         rsi_tendention_cb_dictionary = {'Value RSI falling': 'Sell', 'Value RSI rising': 'Buy'}
 
-        # company_list = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
-        #                 'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD',
-        #                 'INTC',
-        #                 'SBUX', 'SNY', 'INTU', 'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD',
-        #                 'VRTX', 'REGN',
-        #                 'CHTR', 'BKNG', 'MRNA', 'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO',
-        #                 'MRK',
-        #                 'NVO', 'PEP', 'GEN', 'ASML', 'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD',
-        #                 'CSCO',
-        #                 'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
-        for i in range(len(base)):
-            if base[i]["ACT Symbol"].count('$') == 0 and base[i]["ACT Symbol"].count('.') == 0 and base[i]["ACT Symbol"].count("'") == 0:
-                self.df = yfinance.download(base[i]["ACT Symbol"], period=self.get_period, interval=self.get_interval)
-                print('************ ', base[i]["ACT Symbol"], 'Period: ', self.get_period, 'Interval: ', self.get_interval, '************')
-                self.main_ema_func()
-                self.main_macd_func()
-                self.main_rsi_func()
-                self.main_line_func()
+        company_list = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
+                        'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD',
+                        'INTC',
+                        'SBUX', 'SNY', 'INTU', 'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD',
+                        'VRTX', 'REGN',
+                        'CHTR', 'BKNG', 'MRNA', 'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO',
+                        'MRK',
+                        'NVO', 'PEP', 'GEN', 'ASML', 'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD',
+                        'CSCO',
+                        'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
+        # for i in range(len(base)):
+        #     if base[i]["ACT Symbol"].count('$') == 0 and base[i]["ACT Symbol"].count('.') == 0 and base[i]["ACT Symbol"].count("'") == 0:
+        #         self.df = yfinance.download(base[i]["ACT Symbol"], period=self.get_period, interval=self.get_interval)
+        #         print('************ ', base[i]["ACT Symbol"], 'Period: ', self.get_period, 'Interval: ', self.get_interval, '************')
+        #         self.main_ema_func()
+        #         self.main_macd_func()
+        #         self.main_rsi_func()
+        #         self.main_line_func()
+        #
+        #
+        #     marker = True
 
+        for i in company_list:
+            self.df = yfinance.download(i, period=self.get_period,interval=self.get_interval)
+            print('************ ',i, 'Period: ', self.get_period, 'Interval: ',self.get_interval, '************')
+            self.main_ema_func()
+            self.main_macd_func()
+            self.main_rsi_func()
+            self.main_line_func()
 
             marker = True
 
