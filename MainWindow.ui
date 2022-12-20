@@ -929,6 +929,20 @@
            </widget>
           </item>
           <item>
+           <widget class="Line" name="line_9">
+            <property name="orientation">
+             <enum>Qt::Horizontal</enum>
+            </property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QLabel" name="label_data_base">
+            <property name="text">
+             <string>Data Base</string>
+            </property>
+           </widget>
+          </item>
+          <item>
            <layout class="QHBoxLayout" name="horizontalLayout_20">
             <item>
              <widget class="QRadioButton" name="radioButton_cycle_mod">
@@ -947,9 +961,12 @@
            </layout>
           </item>
           <item>
+           <widget class="QComboBox" name="comboBox_data_base"/>
+          </item>
+          <item>
            <widget class="QPushButton" name="pushButton_cycle">
             <property name="text">
-             <string>Start!</string>
+             <string>Banzai!</string>
             </property>
            </widget>
           </item>
@@ -999,7 +1016,7 @@
      <x>0</x>
      <y>0</y>
      <width>1204</width>
-     <height>20</height>
+     <height>22</height>
     </rect>
    </property>
    <widget class="QMenu" name="menuFile">

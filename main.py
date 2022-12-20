@@ -262,7 +262,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_show_graph.clicked.connect(fplt.show)
 
         self.pushButton_add_company.clicked.connect(self.add_to_list)
+        self.pushButton_add_company.clicked.connect(self.create_company_csv)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
+        self.pushButton_del_company.clicked.connect(self.create_company_csv)
 
         self.pushButton_cycle.clicked.connect(self.get_input_setting)
         self.pushButton_cycle.clicked.connect(self.cycle_mod)
@@ -319,6 +321,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                          'Bounce from the support line',
                          'Fake breakdown resistance line', 'Fake breakdown support line']
 
+        data_base = ['Nasdaq', 'NYSE', 'S&P 500', 'My list']
+
+        for i in data_base:
+            self.comboBox_data_base.addItem(i)
+
         for i in trend_direction_cb_list:
             self.comboBox_fm_ema_signal.addItem(i)
 
@@ -368,6 +375,15 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.if_you_use_function_func()
         self.fm_if_you_use_func()
 
+    def create_company_csv(self):
+        my_list = []
+        company_list = self.config.favorite_company_list
+        for i in company_list:
+            d = dict(Symbol = i)
+            my_list.append(d)
+        df = pd.DataFrame(my_list)
+        df.to_csv('company_list')
+
     def cycle_mod(self):
         tiker_name = []
         trend_ratio = []
@@ -380,7 +396,27 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         where_rsi = []
         rsi_tendention = []
         line = []
+        kn = []
         total_result = []
+
+        user_choise = self.comboBox_data_base.currentText()
+
+        nasdaq_base = pd.read_csv('nasdaq.csv')
+        nyse_base = pd.read_csv('nyse.csv')
+        sp500 = pd.read_csv('sp500.csv')
+        my_list = pd.read_csv('company_list')
+
+        if user_choise == 'Nasdaq':
+            choise = nasdaq_base
+
+        if user_choise == 'NYSE':
+            choise = nyse_base
+
+        if user_choise == 'S&P 500':
+            choise = sp500
+
+        if user_choise == 'My list':
+            choise = my_list
 
         company_list = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
                         'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD',
@@ -393,49 +429,54 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         'CSCO',
                         'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
 
-        for i in range(len(base)):
-            print(f'отримання данних {base[i]["ACT Symbol"]}')
-            self.df = yfinance.download(base[i]["ACT Symbol"], period=self.get_period, interval=self.get_interval)
-            if not len(self.df):
-                continue
-            try:
-                test = self.df['Close'][-1] * 2
-                print(test / 2)
-                print(base[i]["ACT Symbol"], 'ok')
-                self.main_ema_func()
-                self.main_macd_func()
-                self.main_rsi_func()
-                self.main_line_func()
+        # print(df_other_list['Symbol'][1])
+        def cycle_func(data):
+            for i in range(len(data['Symbol'])):
+                print('отримання данних', data['Symbol'][i])
+                self.df = yfinance.download(data['Symbol'][i], period=self.get_period, interval=self.get_interval)
+                if not len(self.df):
+                    continue
+                try:
+                    test = self.df['Close'][-1] * 2
+                    print(test / 2)
+                    print(data['Symbol'][i], 'ok')
+                    self.main_ema_func()
+                    self.main_macd_func()
+                    self.main_rsi_func()
+                    self.main_line_func()
 
-                today.append(str(date.today()))
-                tiker_name.append(base[i]["ACT Symbol"])
-                price.append(self.df['Close'][-1])
-                trend_direction.append(self.main_ema_func()[0])
-                trend_ratio.append(self.trend_ratio)
+                    today.append(str(date.today()))
+                    tiker_name.append(data['Symbol'][i])
+                    price.append(self.df['Close'][-1])
+                    trend_direction.append(self.main_ema_func()[0])
+                    trend_ratio.append(self.trend_ratio)
 
-                where_macd.append(self.main_macd_func()[0])
-                macd_cross.append(self.main_macd_func()[1])
-                macd_tendention.append(self.main_macd_func()[2])
+                    where_macd.append(self.main_macd_func()[0])
+                    macd_cross.append(self.main_macd_func()[1])
+                    macd_tendention.append(self.main_macd_func()[2])
 
-                rsi_tendention.append(self.main_rsi_func()[1])
-                where_rsi.append(self.main_rsi_func()[0])
+                    rsi_tendention.append(self.main_rsi_func()[1])
+                    where_rsi.append(self.main_rsi_func()[0])
 
-                line.append(self.label_lines_ansver.text())
-            except:
-                continue
+                    line.append(self.label_lines_ansver.text())
+                    kn.append(data['Company Name'][i])
+                except:
+                    continue
+
+        cycle_func(choise)
 
         os.remove('all_value_mod.csv')
 
-        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l in zip(tiker_name, trend_ratio, price, today, trend_direction,
-                                                           where_macd,
-                                                           macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                           line):
-            temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l]
+        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
+                                                               where_macd,
+                                                               macd_cross, macd_tendention, where_rsi, rsi_tendention,
+                                                               line, kn):
+            temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn]
             total_result.append(temp)
 
         df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
                                                  'Where is MACD', 'MACD Cross', 'MACD Tendention',
-                                                 'Where id RSI', 'RSI Tendention', 'Line'])
+                                                 'Where id RSI', 'RSI Tendention', 'Line', 'Company name'])
 
         df.to_csv('all_value_mod.csv')
 
@@ -460,128 +501,142 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         rsi_tendention = []
         line = []
         today = []
+        comp_name = []
         trend_ratio = []
         total_result = []
-        # company_list = ['A', 'AA', 'AAC', 'AAN', 'AAP', 'AAT', 'AB', 'ABB', 'ABBV', 'ABC', 'ABEV', 'ABG', 'ABM', 'ABR',
-        #                 'ABT', 'ACCO', 'ACI', 'ACM', 'ACN', 'ACP', 'ACRE', 'ACT', 'ADC', 'ADM', 'ADPT', 'ADT', 'ADX',
-        #                 'AEE', 'AEG', 'AEL', 'AEM', 'AEO', 'AEP', 'AER', 'AES', 'AFB', 'AFG', 'AFGE', 'AFL','AFM',
-        #                 'AFT', 'AG', 'AGCO', 'AGD', 'AGI', 'AGM', 'AGO', 'AGRO', 'AGX', 'AHH', 'AHT', 'AI', 'AIB', 'AIF',
-        #                 'AIG', 'AIN', 'AIR', 'AIT', 'AIV', 'AIZ', 'AJG', 'AKR', 'AL', 'ALB', 'ALE', 'ALEX', 'ALG', 'ALK',
-        #                 'ALL', 'ALLE', 'ALLY', 'ALR', 'ALSN', 'ALV', 'ALX', 'AM', 'AMC', 'AME', 'AMG']
-        for i in range(len(base)):
-            print(f'отримання данних {base[i]["ACT Symbol"]}')
-            self.df = yfinance.download(base[i]["ACT Symbol"], period=self.get_period, interval=self.get_interval)
-            if not len(self.df):
-                continue
-            try:
-                test = self.df['Close'][-1] * 2
-                print(test / 2)
-                print(base[i]["ACT Symbol"], 'ok')
-                print('************ ', base[i]["ACT Symbol"], 'Period: ', self.get_period, 'Interval: ',
-                      self.get_interval,
-                      '************')
-                self.main_ema_func()
-                self.main_macd_func()
-                self.main_rsi_func()
-                self.main_line_func()
-                det_errors = 0
 
-                if self.fm_if_use_trend_ratio == 'True':
-                    if self.trend_ratio > self.spinBox_trend_ratio.value():
-                        det_errors += 1
+        user_choise = self.comboBox_data_base.currentText()
 
-                if self.fm_if_use_ema == 'True':
-                    if main_ema_cd_dictionary[self.comboBox_fm_ema_signal.currentText()] != self.main_signal_ema[0]:
-                        det_errors += 1
+        nasdaq_base = pd.read_csv('nasdaq.csv')
+        nyse_base = pd.read_csv('nyse.csv')
+        sp500 = pd.read_csv('sp500.csv')
 
-                if self.fm_if_use_where_is_macd == 'True':
-                    if where_macd_cb_dictionary[self.comboBox_fm_where_is_macd.currentText()] \
-                            != self.main_signal_macd[0]:
-                        det_errors += 2
+        if user_choise == 'Nasdaq':
+            choise = nasdaq_base
 
-                if self.fm_if_use_macd_cross == 'True':
-                    if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != self.main_signal_macd[1]:
-                        det_errors += 4
+        if user_choise == 'NYSE':
+            choise = nyse_base
 
-                if self.fm_if_use_macd_tendention == 'True':
-                    if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()] \
-                            != self.main_signal_macd[2]:
-                        det_errors += 8
+        if user_choise == 'S&P 500':
+            choise = sp500
 
-                if self.fm_if_use_where_is_rsi == 'True':
-                    if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != self.main_signal_rsi[0]:
-                        det_errors += 16
-
-                if self.fm_if_use_rsi_tendention == 'True':
-                    if rsi_tendention_cb_dictionary[self.comboBox_fm_rsi_tendention.currentText()] != \
-                            self.main_signal_rsi[1]:
-                        det_errors += 32
-
-                if self.fm_if_use_lines == 'True':
-                    if self.comboBox_fm_lines.currentText() != self.fm_line_special[0]:
-                        det_errors += 64
-
-                if det_errors == 0:
-                    print(base[i]["ACT Symbol"], 'TRUE за всіми критеріями!')
-                    tiker_name.append(base[i]["ACT Symbol"])
-                    price.append(self.df['Close'][-1])
-                    today.append(str(date.today()))
+        def filter_func(data):
+            for i in range(len(data['Symbol'])):
+                print(f'отримання данних', data['Symbol'])
+                self.df = yfinance.download(data['Symbol'], period=self.get_period, interval=self.get_interval)
+                if not len(self.df):
+                    continue
+                try:
+                    test = self.df['Close'][-1] * 2
+                    print(test / 2)
+                    print(data['Symbol'], 'ok')
+                    print('************ ', data['Symbol'], 'Period: ', self.get_period, 'Interval: ',
+                          self.get_interval,
+                          '************')
+                    self.main_ema_func()
+                    self.main_macd_func()
+                    self.main_rsi_func()
+                    self.main_line_func()
+                    det_errors = 0
 
                     if self.fm_if_use_trend_ratio == 'True':
-                        trend_ratio.append(self.trend_ratio)
-                    else:
-                        trend_ratio.append('False')
+                        if self.trend_ratio > self.spinBox_trend_ratio.value():
+                            det_errors += 1
 
                     if self.fm_if_use_ema == 'True':
-                        trend_direction.append(self.comboBox_fm_ema_signal.currentText())
-                    else:
-                        trend_direction.append('False')
+                        if main_ema_cd_dictionary[self.comboBox_fm_ema_signal.currentText()] != self.main_signal_ema[0]:
+                            det_errors += 1
+
                     if self.fm_if_use_where_is_macd == 'True':
-                        where_macd.append(self.comboBox_fm_where_is_macd.currentText())
-                    else:
-                        where_macd.append('False')
+                        if where_macd_cb_dictionary[self.comboBox_fm_where_is_macd.currentText()] \
+                                != self.main_signal_macd[0]:
+                            det_errors += 2
+
                     if self.fm_if_use_macd_cross == 'True':
-                        macd_cross.append(self.comboBox_fm_macd_cross.currentText())
-                    else:
-                        macd_cross.append('False')
+                        if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] !=\
+                                self.main_signal_macd[1]:
+                            det_errors += 4
+
                     if self.fm_if_use_macd_tendention == 'True':
-                        macd_tendention.append(self.comboBox_fm_macd_tendention.currentText())
-                    else:
-                        macd_tendention.append('False')
+                        if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()]\
+                                != self.main_signal_macd[2]:
+                            det_errors += 8
+
                     if self.fm_if_use_where_is_rsi == 'True':
-                        where_rsi.append(self.comboBox_fm_where_is_rsi.currentText())
-                    else:
-                        where_rsi.append('False')
+                        if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()]\
+                                != self.main_signal_rsi[0]:
+                            det_errors += 16
+
                     if self.fm_if_use_rsi_tendention == 'True':
-                        rsi_tendention.append(self.comboBox_fm_rsi_tendention.currentText())
-                    else:
-                        rsi_tendention.append('False')
+                        if rsi_tendention_cb_dictionary[self.comboBox_fm_rsi_tendention.currentText()] != \
+                                self.main_signal_rsi[1]:
+                            det_errors += 32
+
                     if self.fm_if_use_lines == 'True':
-                        line.append(self.comboBox_fm_lines.currentText())
+                        if self.comboBox_fm_lines.currentText() != self.fm_line_special[0]:
+                            det_errors += 64
+
+                    if det_errors == 0:
+                        print(data['Symbol'], 'TRUE за всіми критеріями!')
+                        tiker_name.append(data['Symbol'])
+                        price.append(self.df['Close'][-1])
+                        today.append(str(date.today()))
+                        comp_name.append(data['Company Name'][i])
+
+                        if self.fm_if_use_trend_ratio == 'True':
+                            trend_ratio.append(self.trend_ratio)
+                        else:
+                            trend_ratio.append('False')
+
+                        if self.fm_if_use_ema == 'True':
+                            trend_direction.append(self.comboBox_fm_ema_signal.currentText())
+                        else:
+                            trend_direction.append('False')
+                        if self.fm_if_use_where_is_macd == 'True':
+                            where_macd.append(self.comboBox_fm_where_is_macd.currentText())
+                        else:
+                            where_macd.append('False')
+                        if self.fm_if_use_macd_cross == 'True':
+                            macd_cross.append(self.comboBox_fm_macd_cross.currentText())
+                        else:
+                            macd_cross.append('False')
+                        if self.fm_if_use_macd_tendention == 'True':
+                            macd_tendention.append(self.comboBox_fm_macd_tendention.currentText())
+                        else:
+                            macd_tendention.append('False')
+                        if self.fm_if_use_where_is_rsi == 'True':
+                            where_rsi.append(self.comboBox_fm_where_is_rsi.currentText())
+                        else:
+                            where_rsi.append('False')
+                        if self.fm_if_use_rsi_tendention == 'True':
+                            rsi_tendention.append(self.comboBox_fm_rsi_tendention.currentText())
+                        else:
+                            rsi_tendention.append('False')
+                        if self.fm_if_use_lines == 'True':
+                            line.append(self.comboBox_fm_lines.currentText())
+                        else:
+                            line.append('False')
+
+                    # print(price)
                     else:
-                        line.append('False')
+                        print(f'не підійшли критерії {det_errors}', base[i]["ACT Symbol"])
+                except:
+                    continue
 
-                # print(price)
-                else:
-                    print(f'не підійшли критерії {det_errors}', base[i]["ACT Symbol"])
-            except:
-                continue
-
-        f = open('clear_comp_list', 'w')
-        f.write(str(clear_companyt_list))
-        f.close()
+        filter_func(choise)
 
         os.remove('filter_mod.csv')
 
-        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l in zip(tiker_name, trend_ratio, price, today, trend_direction, where_macd,
-                                                       macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                       line):
-            temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l]
+        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
+                                                               where_macd,
+                                                               macd_cross, macd_tendention, where_rsi, rsi_tendention,
+                                                               line, comp_name):
+            temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn]
             total_result.append(temp)
 
-        df = pd.DataFrame(total_result, columns=['Tiker_name','Trend ratio', 'Price', 'Today', 'Trend_direction',
+        df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
                                                  'Where is MACD', 'MACD Cross', 'MACD Tendention',
-                                                 'Where id RSI', 'RSI Tendention', 'Line'])
+                                                 'Where id RSI', 'RSI Tendention', 'Line', 'Company name'])
         df.to_csv('filter_mod.csv')
 
     def fm_if_you_use_func(self):
@@ -871,7 +926,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if value[1] > max_coords[1]:
                     max_coords = value
             return max_coords
-        
+
         self.top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
         self.top_line_end = get_max_y_coord(self.rmax()[1:])
         x_top = len(self.df.values)
@@ -957,12 +1012,18 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             procent_positiv = self.overbought * average_max / 100
 
             if average > procent_positiv:
-                self.label_where_macd_ansver.setText('MACD overbought')
-                macd_signal_list.append('Sell')
+                if self.if_use_where_is_macd == 'True':
+                    self.label_where_macd_ansver.setText('MACD overbought')
+                    macd_signal_list.append('Sell')
+                if self.fm_if_use_where_is_macd == 'True':
+                    macd_signal_list.append('Sell')
             else:
                 if average < procent_negativ:
-                    self.label_where_macd_ansver.setText('MACD oversold')
-                    macd_signal_list.append('Buy')
+                    if self.if_use_where_is_macd == 'True':
+                        self.label_where_macd_ansver.setText('MACD oversold')
+                        macd_signal_list.append('Buy')
+                    if self.fm_if_use_where_is_macd == 'True':
+                        macd_signal_list.append('Buy')
                 else:
                     macd_signal_list.append('Neutral')
 
@@ -995,8 +1056,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if self.fm_if_use_macd_tendention == 'True':
                     macd_signal_list.append('Sell')
             else:
-                self.label_macd_tendetion_ansver.setText('MACD value rissing')
-                macd_signal_list.append('Buy')
+                if self.if_use_macd_tendention == 'True':
+                    self.label_macd_tendetion_ansver.setText('MACD value rissing')
+                    macd_signal_list.append('Buy')
+                if self.fm_if_use_macd_tendention == 'True':
+                    macd_signal_list.append('Buy')
 
         if self.if_use_where_is_macd == 'True':
             where_is_macd()
@@ -1061,26 +1125,38 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # Check of values
         def where_rsi_func():
             if self.check_rsi()[0] > self.overbought:
-                self.label_where_rsi_ansver.setText('RSI overbought')
-                signal_list_rsi.append('Sell')
+                if self.if_use_where_is_rsi == 'True':
+                    self.label_where_rsi_ansver.setText('RSI overbought')
+                    signal_list_rsi.append('Sell')
+                if self.fm_if_use_where_is_rsi == 'True':
+                    signal_list_rsi.append('Sell')
                 return 'Sell'
             else:
                 if self.check_rsi()[0] < self.oversold:
                     # print(self.oversold)
-                    self.label_where_rsi_ansver.setText('RSI oversold')
-                    signal_list_rsi.append('Buy')
+                    if self.if_use_where_is_rsi == 'True':
+                        self.label_where_rsi_ansver.setText('RSI oversold')
+                        signal_list_rsi.append('Buy')
+                    if self.fm_if_use_where_is_rsi == 'True':
+                        signal_list_rsi.append('Buy')
                     return 'Buy'
                 else:
                     signal_list_rsi.append('Neutral')
 
         def rsi_tendention_func():
             if tendetion_split(points)[-1][0] > tendetion_split(points)[-1][-1]:
-                self.label_rsi_tendetion_ansver.setText('Value RSI falling')
-                signal_list_rsi.append('Sell')
+                if self.if_use_rsi_tendention == 'True':
+                    self.label_rsi_tendetion_ansver.setText('Value RSI falling')
+                    signal_list_rsi.append('Sell')
+                if self.fm_if_use_rsi_tendention == 'True':
+                    signal_list_rsi.append('Sell')
                 return 'Sell'
             else:
-                self.label_rsi_tendetion_ansver.setText('Value RSI rising')
-                signal_list_rsi.append('Buy')
+                if self.if_use_rsi_tendention == 'True':
+                    self.label_rsi_tendetion_ansver.setText('Value RSI rising')
+                    signal_list_rsi.append('Buy')
+                if self.fm_if_use_rsi_tendention == 'True':
+                    signal_list_rsi.append('Buy')
                 return 'Buy'
 
         if self.if_use_where_is_rsi == 'True':
@@ -1283,7 +1359,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         value_2 = value - (plus_index[-1] + 1)
                         if proof <= value_2 <= proof + 2:
                             if self.if_use_lines == 'True':
-                                self.textBrowser_log.append(f'Пробой лінія опору { self.company_name}')
+                                self.textBrowser_log.append(f'Пробой лінія опору {self.company_name}')
                                 self.label_lines_ansver.setText('Breakdown resistance line')
                                 lines_signal_list.append('Buy')
                             if self.fm_if_use_lines == 'True':
@@ -1601,7 +1677,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             wnd.ui.label_range_to_last_crossing.setText('Range to last crossing: ' + range_t_l_c)
 
         def set_text_cb():
-            prices = ['Close','Open', 'High', 'Low']
+            prices = ['Close', 'Open', 'High', 'Low']
             for i in prices:
                 wnd.ui.comboBox_resistance.addItem(i)
                 wnd.ui.comboBox_support.addItem(i)

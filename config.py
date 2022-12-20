@@ -28,6 +28,7 @@ class Config:
                 self.rv_trend = file.readline().strip()
                 self.top_line_slider = int(file.readline().strip())
                 self.bottom_line_slider = int(file.readline().strip())
+                print(self.favorite_company_list)
             except:
                 print('Error')
 
