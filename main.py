@@ -248,14 +248,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.bottom_trend_line_use = True
         self.setupUi(self)
 
-        self.pushButton_test.clicked.connect(self.get_input_setting)
-        self.pushButton_test.clicked.connect(self.main_macd_func)
-        self.pushButton_test.clicked.connect(self.check_rsi)
-        self.pushButton_test.clicked.connect(self.main_rsi_func)
-        self.pushButton_test.clicked.connect(self.main_line_func)
-        self.pushButton_test.clicked.connect(self.main_ema_func)
-        self.pushButton_test.clicked.connect(self.main_signal_func)
-
         self.pushButton_show_graph.clicked.connect(fplt.close)
         self.pushButton_show_graph.clicked.connect(self.get_input_setting)
         self.pushButton_show_graph.clicked.connect(self.show_graf)
@@ -271,7 +263,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # self.pushButton_cycle.clicked.connect(self.filter_mod)
         self.pushButton_settings.clicked.connect(self.open_settings_window)
 
-        self.pushButton_macd_standart_setting.clicked.connect(self.standrt_setting)
 
         # If you use MACD
         self.checkBox_where_is_macd.stateChanged.connect(self.if_you_use_function_func)
@@ -304,13 +295,15 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.config = Config()
 
 
-        valid_period = ['m', 'd', 'mo', 'y']
+        valid_period = ['y', 'mo', 'd', 'm']
         for i in valid_period:
             self.comboBox_period.addItem(i)
 
         valid_interval = ['1m', '2m', '5m', '15m', '30m', '60m', '90m', '1h', '1d', '5d', '1wk', '1mo', '3mo']
         for i in valid_interval:
             self.comboBox_interval.addItem(i)
+
+        self.comboBox_interval.setCurrentText('1d')
 
         for i in self.config.favorite_company_list:
             self.comboBox_favorite_company.addItem(i)
@@ -359,6 +352,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.spinBox_period.setValue(self.config.period_value)
         self.comboBox_period.setCurrentText(self.config.interval_text)
         self.comboBox_interval.setCurrentText(self.config.interval)
+        self.comboBox_favorite_company.currentTextChanged.connect(self.show_info)
+
+
 
         def save_cfg():
             self.config.favorite_company_name = self.lineEdit_ticker_name.text()
@@ -381,6 +377,16 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         self.if_you_use_function_func()
         self.fm_if_you_use_func()
+
+    def show_info(self):
+        self.get_input_setting()
+        self.main_macd_func()
+        self.check_rsi()
+        self.main_rsi_func()
+        self.main_line_func()
+        self.main_ema_func()
+        self.main_signal_func()
+
 
     def create_company_csv(self):
         my_list = []
@@ -556,6 +562,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.textBrowser_all_info.append(f'Information has been updated!')
 
     def filter_mod(self):
+
 
         main_ema_cd_dictionary = {'Up': 'Buy', 'Down': 'Sell'}
         where_macd_cb_dictionary = {'MACD overbought': 'Sell', 'MACD oversold': 'Buy'}
@@ -1347,6 +1354,15 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         price_y = self.df['Close'][-1]
         where_price = None
 
+        print(top_y)
+        print(price_y)
+        print(bot_y)
+        print(value_for_rebound_split_top[0])
+        print(min(value_for_rebound_split_top[0]))
+        print(value_for_rebound_split_bottom[-1][-1], 'bot')
+        print(abs(value_for_rebound_split_bottom[-1][-1]), 'bot')
+        print(value_for_rebound_split_top[-1][-1], 'top')
+
         if top_y > price_y > bot_y:
             self.textBrowser_all_info.append(f'Ціна в торговому діапазоні {self.company_name}')
             if self.if_use_lines == 'True':
@@ -1686,11 +1702,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # print(self.main_signal_rsi, 'RSI')
         # print(self.main_signal_lines, 'LINES')
         return main_marker
-
-    def standrt_setting(self):
-        self.spinBox_period.setValue(1)
-        self.comboBox_interval.setCurrentText('1d')
-        self.comboBox_period.setCurrentText('y')
 
     def wnd_open_settings(self):
         wnd = self.subwindows['setting']
