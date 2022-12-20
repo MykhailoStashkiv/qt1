@@ -267,7 +267,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_del_company.clicked.connect(self.create_company_csv)
 
         self.pushButton_cycle.clicked.connect(self.get_input_setting)
-        self.pushButton_cycle.clicked.connect(self.cycle_mod)
+        self.pushButton_cycle.clicked.connect(self.call_cycle_or_filter_func)
         # self.pushButton_cycle.clicked.connect(self.filter_mod)
         self.pushButton_settings.clicked.connect(self.open_settings_window)
 
@@ -295,7 +295,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.checkBox_fm_lines.stateChanged.connect(self.fm_if_you_use_func)
         self.checkBox_fm_mtrend_ratio.stateChanged.connect(self.fm_if_you_use_func)
 
+        # Choise mod
+        self.radioButton_filter_mod.clicked.connect(self.choise_mod)
+        self.radioButton_all_value_mod.clicked.connect(self.choise_mod)
+
+        self.comboBox_data_base.currentTextChanged.connect(self.satlabel_data_base)
+
         self.config = Config()
+
 
         valid_period = ['m', 'd', 'mo', 'y']
         for i in valid_period:
@@ -379,10 +386,76 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         my_list = []
         company_list = self.config.favorite_company_list
         for i in company_list:
-            d = dict(Symbol = i)
+            d = dict(Symbol=i, Company_Name='None')
             my_list.append(d)
         df = pd.DataFrame(my_list)
-        df.to_csv('company_list')
+        df.to_csv('company_list.csv')
+
+    def satlabel_data_base(self):
+        nasdaq_base = pd.read_csv('nasdaq.csv')
+        nyse_base = pd.read_csv('nyse.csv')
+        sp500 = pd.read_csv('sp500.csv')
+        my_list = pd.read_csv('company_list.csv')
+        nasdaq = len(nasdaq_base['Symbol'])
+        nyse = len(nyse_base['Symbol'])
+        sp500 = len(sp500['Symbol'])
+        my = len(my_list['Symbol'])
+
+        if self.comboBox_data_base.currentText() == 'Nasdaq':
+            self.label_data_base.setText(f'Data Base Nasdaq: {nasdaq} items')
+        if self.comboBox_data_base.currentText() == 'NYSE':
+            self.label_data_base.setText(f'Data Base NYSE: {nyse} items')
+        if self.comboBox_data_base.currentText() == 'My list':
+            self.label_data_base.setText(f'Data Base My list: {my} items')
+        if self.comboBox_data_base.currentText() == 'S&P 500':
+            self.label_data_base.setText(f'Data Base S&P 500: {sp500} items')
+
+
+
+
+    def choise_mod(self):
+        if self.radioButton_all_value_mod.isChecked():
+            self.checkBox_fm_mtrend_ratio.setChecked(False)
+            self.checkBox_fm_ema.setChecked(False)
+            self.checkBox_fm_where_is_macd.setChecked(False)
+            self.checkBox_fm_macd_cross.setChecked(False)
+            self.checkBox_fm_macd_value_rising_or_faling.setChecked(False)
+            self.checkBox_fm_where_is_rsi.setChecked(False)
+            self.checkBox_fm_rsi_value_rising_or_faling.setChecked(False)
+            self.checkBox_fm_lines.setChecked(False)
+            self.groupBox_6.setEnabled(True)
+            self.groupBox_2.setEnabled(False)
+            self.checkBox_trend_direction.setChecked(True)
+            self.checkBox_where_is_macd.setChecked(True)
+            self.checkBox_macd_cross.setChecked(True)
+            self.checkBox_macd_tendention.setChecked(True)
+            self.checkBox_where_is_rsi.setChecked(True)
+            self.checkBox_rsi_value_tendention.setChecked(True)
+            self.checkBox_line.setChecked(True)
+            self.label_trend_ratio_ansver.setEnabled(True)
+            self.label_trend_ratio_question.setEnabled(True)
+
+        if self.radioButton_filter_mod.isChecked():
+            self.checkBox_trend_direction.setChecked(False)
+            self.checkBox_where_is_macd.setChecked(False)
+            self.checkBox_macd_cross.setChecked(False)
+            self.checkBox_macd_tendention.setChecked(False)
+            self.checkBox_where_is_rsi.setChecked(False)
+            self.checkBox_rsi_value_tendention.setChecked(False)
+            self.checkBox_line.setChecked(False)
+            self.groupBox_2.setEnabled(True)
+            self.groupBox_6.setEnabled(False)
+            self.label_trend_ratio_ansver.setEnabled(False)
+            self.label_trend_ratio_question.setEnabled(False)
+
+            self.checkBox_fm_mtrend_ratio.setChecked(True)
+            self.checkBox_fm_ema.setChecked(True)
+            self.checkBox_fm_where_is_macd.setChecked(True)
+            self.checkBox_fm_macd_cross.setChecked(True)
+            self.checkBox_fm_macd_value_rising_or_faling.setChecked(True)
+            self.checkBox_fm_where_is_rsi.setChecked(True)
+            self.checkBox_fm_rsi_value_rising_or_faling.setChecked(True)
+            self.checkBox_fm_lines.setChecked(True)
 
     def cycle_mod(self):
         tiker_name = []
@@ -404,7 +477,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         nasdaq_base = pd.read_csv('nasdaq.csv')
         nyse_base = pd.read_csv('nyse.csv')
         sp500 = pd.read_csv('sp500.csv')
-        my_list = pd.read_csv('company_list')
+        my_list = pd.read_csv('company_list.csv')
 
         if user_choise == 'Nasdaq':
             choise = nasdaq_base
@@ -430,6 +503,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
 
         # print(df_other_list['Symbol'][1])
+
         def cycle_func(data):
             for i in range(len(data['Symbol'])):
                 print('отримання данних', data['Symbol'][i])
@@ -459,7 +533,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     where_rsi.append(self.main_rsi_func()[0])
 
                     line.append(self.label_lines_ansver.text())
-                    kn.append(data['Company Name'][i])
+                    kn.append(data['Company_Name'][i])
                 except:
                     continue
 
@@ -468,9 +542,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         os.remove('all_value_mod.csv')
 
         for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
-                                                               where_macd,
-                                                               macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                               line, kn):
+                                                           where_macd,
+                                                           macd_cross, macd_tendention, where_rsi, rsi_tendention,
+                                                           line, kn):
             temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn]
             total_result.append(temp)
 
@@ -479,6 +553,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                                                  'Where id RSI', 'RSI Tendention', 'Line', 'Company name'])
 
         df.to_csv('all_value_mod.csv')
+        self.textBrowser_all_info.append(f'Information has been updated!')
 
     def filter_mod(self):
 
@@ -510,6 +585,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         nasdaq_base = pd.read_csv('nasdaq.csv')
         nyse_base = pd.read_csv('nyse.csv')
         sp500 = pd.read_csv('sp500.csv')
+        my_list = pd.read_csv('company_list.csv')
 
         if user_choise == 'Nasdaq':
             choise = nasdaq_base
@@ -520,17 +596,20 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if user_choise == 'S&P 500':
             choise = sp500
 
+        if user_choise == 'My list':
+            choise = my_list
+
         def filter_func(data):
             for i in range(len(data['Symbol'])):
-                print(f'отримання данних', data['Symbol'])
-                self.df = yfinance.download(data['Symbol'], period=self.get_period, interval=self.get_interval)
+                print(f'отримання данних', data['Symbol'][i])
+                self.df = yfinance.download(data['Symbol'][i], period=self.get_period, interval=self.get_interval)
                 if not len(self.df):
                     continue
                 try:
                     test = self.df['Close'][-1] * 2
                     print(test / 2)
-                    print(data['Symbol'], 'ok')
-                    print('************ ', data['Symbol'], 'Period: ', self.get_period, 'Interval: ',
+                    print(data['Symbol'][i], 'ok')
+                    print('************ ', data['Symbol'][i], 'Period: ', self.get_period, 'Interval: ',
                           self.get_interval,
                           '************')
                     self.main_ema_func()
@@ -553,18 +632,16 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             det_errors += 2
 
                     if self.fm_if_use_macd_cross == 'True':
-                        if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] !=\
-                                self.main_signal_macd[1]:
+                        if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != self.main_signal_macd[1]:
                             det_errors += 4
 
                     if self.fm_if_use_macd_tendention == 'True':
-                        if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()]\
+                        if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()] \
                                 != self.main_signal_macd[2]:
                             det_errors += 8
 
                     if self.fm_if_use_where_is_rsi == 'True':
-                        if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()]\
-                                != self.main_signal_rsi[0]:
+                        if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != self.main_signal_rsi[0]:
                             det_errors += 16
 
                     if self.fm_if_use_rsi_tendention == 'True':
@@ -577,11 +654,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             det_errors += 64
 
                     if det_errors == 0:
-                        print(data['Symbol'], 'TRUE за всіми критеріями!')
-                        tiker_name.append(data['Symbol'])
+                        print(data['Symbol'][i], 'TRUE за всіми критеріями!')
+                        tiker_name.append(data['Symbol'][i])
                         price.append(self.df['Close'][-1])
                         today.append(str(date.today()))
-                        comp_name.append(data['Company Name'][i])
+                        comp_name.append(data['Company_Name'][i])
 
                         if self.fm_if_use_trend_ratio == 'True':
                             trend_ratio.append(self.trend_ratio)
@@ -619,7 +696,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
                     # print(price)
                     else:
-                        print(f'не підійшли критерії {det_errors}', base[i]["ACT Symbol"])
+                        print(f'не підійшли критерії {det_errors}', base[i]["Symbol"])
                 except:
                     continue
 
@@ -627,17 +704,23 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         os.remove('filter_mod.csv')
 
-        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
-                                                               where_macd,
-                                                               macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                               line, comp_name):
+        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction, where_macd,
+                                                       macd_cross, macd_tendention, where_rsi, rsi_tendention,
+                                                       line, comp_name):
             temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn]
             total_result.append(temp)
 
-        df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
+        df = pd.DataFrame(total_result, columns=['Tiker_name','Trend ratio', 'Price', 'Today', 'Trend_direction',
                                                  'Where is MACD', 'MACD Cross', 'MACD Tendention',
-                                                 'Where id RSI', 'RSI Tendention', 'Line', 'Company name'])
+                                                 'Where id RSI', 'RSI Tendention', 'Line', 'Company_name'])
         df.to_csv('filter_mod.csv')
+        self.textBrowser_all_info.append(f'Information has been updated!')
+
+    def call_cycle_or_filter_func(self):
+        if self.radioButton_filter_mod.isChecked():
+            self.filter_mod()
+        else:
+            self.cycle_mod()
 
     def fm_if_you_use_func(self):
 
@@ -745,16 +828,16 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def show_log_text(self):
         print('Changes saved TEST')
-        self.textBrowser_log.append('test')
+        self.textBrowser_all_info.append('test')
 
     def add_to_list(self):
         tiker_name_input = self.lineEdit_ticker_name.text()
         error_add = 'The item {} already exists'.format(tiker_name_input)
         success_add = 'The item {} is added'.format(tiker_name_input)
         if tiker_name_input in self.config.favorite_company_list:
-            self.textBrowser_log.append(error_add)
+            self.textBrowser_all_info.append(error_add)
         else:
-            self.textBrowser_log.append(success_add)
+            self.textBrowser_all_info.append(success_add)
             self.comboBox_favorite_company.addItem(tiker_name_input)
             self.config.favorite_company_list.append(tiker_name_input)
             self.config.update()
@@ -765,9 +848,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         success_del = 'The item {} is deleted'.format(selected_items)
         index_item = self.comboBox_favorite_company.findText(self.comboBox_favorite_company.currentText())
         if len(self.config.favorite_company_list) <= 0:
-            self.textBrowser_log.append(error_del)
+            self.textBrowser_all_info.append(error_del)
         else:
-            self.textBrowser_log.append(success_del)
+            self.textBrowser_all_info.append(success_del)
             self.comboBox_favorite_company.removeItem(index_item)
             self.config.favorite_company_list.pop(index_item)
             self.config.update()
@@ -926,7 +1009,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if value[1] > max_coords[1]:
                     max_coords = value
             return max_coords
-
+        
         self.top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
         self.top_line_end = get_max_y_coord(self.rmax()[1:])
         x_top = len(self.df.values)
@@ -1197,6 +1280,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         proof_period = self.line_settings['Proof period']
         near_line_value = self.line_settings['Range between']
 
+
+
         def find_y_coords(x_find):
 
             t_data = (self.top_line_start[1] - self.top_line_end[1]) / (self.top_line_start[0] - self.top_line_end[0])
@@ -1240,7 +1325,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def price_near_line(self, top_line_diff, bottom_line_diff, proof, near_value):
 
         lines_signal_list = []
-        self.textBrowser_log.setText('_Hello trader__')
+        self.textBrowser_all_info.setText('_Hello trader__')
 
         all_value_top = tendetion_split(top_line_diff)
         value_for_rebound_split_top = all_value_top[-2:]
@@ -1263,7 +1348,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         where_price = None
 
         if top_y > price_y > bot_y:
-            self.textBrowser_log.append(f'Ціна в торговому діапазоні {self.company_name}')
+            self.textBrowser_all_info.append(f'Ціна в торговому діапазоні {self.company_name}')
             if self.if_use_lines == 'True':
                 self.label_lines_ansver.setText('The price is in the corridor')
                 where_price = 'Midle'
@@ -1272,7 +1357,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 where_price = 'Midle'
 
         if price_y > top_y:
-            self.textBrowser_log.append(f'Ціна над лінією опору {self.company_name}')
+            self.textBrowser_all_info.append(f'Ціна над лінією опору {self.company_name}')
             if self.if_use_lines == 'True':
                 self.label_lines_ansver.setText('The price is above the resistance line')
                 where_price = 'Up'
@@ -1291,7 +1376,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if rebound_tendention_recognize_top[-1] == 'Down':
             if near_value > value_for_rebound_split_top[-1][-1] > 0:
                 if self.if_use_lines == 'True':
-                    self.textBrowser_log.append(f'Ціна наближається до лінії з низу вверх {self.company_name} ')
+                    self.textBrowser_all_info.append(f'Ціна наближається до лінії з низу вверх {self.company_name} ')
                     self.label_lines_ansver.setText('The price is approaching the resistance line')
                     lines_signal_list.append('Neutral')
                 if self.fm_if_use_lines == 'True':
@@ -1301,7 +1386,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             if value_for_rebound_split_bottom[-1][-1] < 0 and abs(value_for_rebound_split_bottom[-1][-1]) < near_value:
                 if self.if_use_lines == 'True':
                     self.label_lines_ansver.setText('The price is approaching the support line')
-                    self.textBrowser_log.append(f'Ціна наближається до лінії зверху вниз {self.company_name}')
+                    self.textBrowser_all_info.append(f'Ціна наближається до лінії зверху вниз {self.company_name}')
                     lines_signal_list.append('Neutral')
                 if self.fm_if_use_lines == 'True':
                     self.fm_line_special = ['The price is approaching the support line']
@@ -1313,7 +1398,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         if len(value_for_rebound_split_top[1]) >= proof:
                             if where_price == 'Midle':
                                 if self.if_use_lines == 'True':
-                                    self.textBrowser_log.append(f'Відскок від лінії опору вниз {self.company_name}')
+                                    self.textBrowser_all_info.append(f'Відскок від лінії опору вниз {self.company_name}')
                                     self.label_lines_ansver.setText('Bounce from the resistance line')
                                     lines_signal_list.append('Sell')
                                 if self.fm_if_use_lines == 'True':
@@ -1325,7 +1410,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     if abs(min(value_for_rebound_split_bottom[0])) <= near_value:
                         if len(value_for_rebound_split_bottom[1]) >= proof:
                             if self.if_use_lines == 'True':
-                                self.textBrowser_log.append(f'Відскок від лінії підтримки вверх {self.company_name}')
+                                self.textBrowser_all_info.append(f'Відскок від лінії підтримки вверх {self.company_name}')
                                 self.label_lines_ansver.setText('Bounce from the support line')
                                 lines_signal_list.append('Buy')
                             if self.fm_if_use_lines == 'True':
@@ -1339,7 +1424,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             if value_for_fake_rebound_split_top[0][0] > 0 and \
                                     value_for_fake_rebound_split_top[-1][-1] > 0:
                                 if self.if_use_lines == 'True':
-                                    self.textBrowser_log.append('Фейковий пробой лінії ціною з низу вверх, ціна '
+                                    self.textBrowser_all_info.append('Фейковий пробой лінії ціною з низу вверх, ціна '
                                                                 f'повернулась вниз під лінію {self.company_name}')
                                     self.label_lines_ansver.setText('Fake breakdown resistance line')
                                     lines_signal_list.append('Sell')
@@ -1359,7 +1444,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         value_2 = value - (plus_index[-1] + 1)
                         if proof <= value_2 <= proof + 2:
                             if self.if_use_lines == 'True':
-                                self.textBrowser_log.append(f'Пробой лінія опору {self.company_name}')
+                                self.textBrowser_all_info.append(f'Пробой лінія опору { self.company_name}')
                                 self.label_lines_ansver.setText('Breakdown resistance line')
                                 lines_signal_list.append('Buy')
                             if self.fm_if_use_lines == 'True':
@@ -1375,7 +1460,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         value_b_2 = value_b - (minus_index[-1] + 1)
                         if proof <= value_b_2 <= proof + 2:
                             if self.if_use_lines == 'True':
-                                self.textBrowser_log.append(f'Пробой лінії підтримки  {self.company_name}')
+                                self.textBrowser_all_info.append(f'Пробой лінії підтримки  {self.company_name}')
                                 self.label_lines_ansver.setText('Breakdown support line')
                                 lines_signal_list.append('Sell')
                             if self.fm_if_use_lines == 'True':
@@ -1389,7 +1474,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             if value_for_fake_rebound_split_bottom[0][0] < 0 and \
                                     value_for_fake_rebound_split_bottom[-1][-1] < 0:
                                 if self.if_use_lines == 'True':
-                                    self.textBrowser_log.append('Фейковий пробой лінію ціною з верху вниз, ціна '
+                                    self.textBrowser_all_info.append('Фейковий пробой лінію ціною з верху вниз, ціна '
                                                                 f'повернулась вверх над лінією {self.company_name}')
                                     self.label_lines_ansver.setText('Fake breakdown support line')
                                     lines_signal_list.append('Buy')
@@ -1397,6 +1482,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                                 if self.fm_if_use_lines == 'True':
                                     self.fm_line_special = ['Fake breakdown support line']
                     break
+
+        # print(top_y)
+        # print(price_y)
+        # print(bot_y)
 
         if len(lines_signal_list) < 1:
             lines_signal_list.append('Neutral')
@@ -1409,8 +1498,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def main_ema_func(self):
         signal_ema_list = []
-        self.label_trend_direction_ansver.setText('N/D')
-        self.label_trend_ratio_ansver.setText('N/D')
+        self.label_trend_direction_ansver.setText('Neutral')
+        self.label_trend_ratio_ansver.setText('Neutral')
         self.ema200 = self.df.Close.ewm(span=200).mean()
 
         self.main_signal_ema = 'Neutral'
@@ -1426,16 +1515,20 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         def ema_func_check():
             if self.df['Close'][-1] < self.ema200[-1]:
-                self.label_trend_direction_ansver.setText('Down')
                 signal_ema_list.append('Sell')
+                if self.if_use_ema == 'True':
+                    self.label_trend_direction_ansver.setText('Down')
             else:
-                self.label_trend_direction_ansver.setText('UP')
                 signal_ema_list.append('Buy')
+                if self.if_use_ema == 'True':
+                    self.label_trend_direction_ansver.setText('UP')
 
         trend_ratio = round(pos * 100 / size, 2)
         str_trend_ration = str(trend_ratio)
         self.trend_ratio = trend_ratio
-        self.label_trend_ratio_ansver.setText(str_trend_ration)
+
+        if self.if_use_ema == 'True':
+            self.label_trend_ratio_ansver.setText(str_trend_ration)
 
         if self.if_use_ema == 'True':
             ema_func_check()
@@ -1513,6 +1606,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.if_use_ema = 'False'
             self.label_trend_direction_question.setEnabled(False)
             self.label_trend_direction_ansver.setEnabled(False)
+
 
     def main_signal_func(self):
         main_signal_list = []
@@ -1677,7 +1771,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             wnd.ui.label_range_to_last_crossing.setText('Range to last crossing: ' + range_t_l_c)
 
         def set_text_cb():
-            prices = ['Close', 'Open', 'High', 'Low']
+            prices = ['Close','Open', 'High', 'Low']
             for i in prices:
                 wnd.ui.comboBox_resistance.addItem(i)
                 wnd.ui.comboBox_support.addItem(i)

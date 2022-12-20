@@ -9,8 +9,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1204</width>
-    <height>755</height>
+    <width>1202</width>
+    <height>756</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -29,7 +29,7 @@
        </font>
       </property>
       <property name="title">
-       <string>Signal cycle mod</string>
+       <string>All signal mode</string>
       </property>
       <layout class="QVBoxLayout" name="verticalLayout_12">
        <item>
@@ -60,7 +60,7 @@
            <widget class="QLabel" name="label_main_signal">
             <property name="font">
              <font>
-              <pointsize>12</pointsize>
+              <pointsize>10</pointsize>
               <weight>75</weight>
               <bold>true</bold>
              </font>
@@ -103,6 +103,9 @@
            <layout class="QVBoxLayout" name="verticalLayout_15">
             <item>
              <widget class="QLabel" name="label_trend_ratio_question">
+              <property name="enabled">
+               <bool>false</bool>
+              </property>
               <property name="text">
                <string>Trend ratio</string>
               </property>
@@ -151,6 +154,9 @@
            <layout class="QVBoxLayout" name="verticalLayout_13">
             <item>
              <widget class="QLabel" name="label_trend_ratio_ansver">
+              <property name="enabled">
+               <bool>false</bool>
+              </property>
               <property name="font">
                <font>
                 <weight>75</weight>
@@ -481,23 +487,17 @@
         </widget>
        </item>
        <item>
-        <widget class="Line" name="line_5">
+        <spacer name="verticalSpacer_2">
          <property name="orientation">
-          <enum>Qt::Horizontal</enum>
+          <enum>Qt::Vertical</enum>
          </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QGroupBox" name="groupBox_14">
-         <property name="title">
-          <string>Total:</string>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
          </property>
-         <layout class="QVBoxLayout" name="verticalLayout_9">
-          <item>
-           <widget class="QTextBrowser" name="textBrowser_all_info"/>
-          </item>
-         </layout>
-        </widget>
+        </spacer>
        </item>
       </layout>
      </widget>
@@ -507,6 +507,11 @@
     </item>
     <item>
      <widget class="QGroupBox" name="groupBox_2">
+      <property name="font">
+       <font>
+        <pointsize>10</pointsize>
+       </font>
+      </property>
       <property name="title">
        <string>Filter mod</string>
       </property>
@@ -521,6 +526,9 @@
            <widget class="QCheckBox" name="checkBox_fm_mtrend_ratio">
             <property name="text">
              <string>Trend_ratio</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
             </property>
            </widget>
           </item>
@@ -793,21 +801,21 @@
             </item>
            </layout>
           </item>
-          <item>
-           <spacer name="verticalSpacer">
-            <property name="orientation">
-             <enum>Qt::Vertical</enum>
-            </property>
-            <property name="sizeHint" stdset="0">
-             <size>
-              <width>20</width>
-              <height>40</height>
-             </size>
-            </property>
-           </spacer>
-          </item>
          </layout>
         </widget>
+       </item>
+       <item>
+        <spacer name="verticalSpacer">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>40</height>
+          </size>
+         </property>
+        </spacer>
        </item>
       </layout>
      </widget>
@@ -945,9 +953,12 @@
           <item>
            <layout class="QHBoxLayout" name="horizontalLayout_20">
             <item>
-             <widget class="QRadioButton" name="radioButton_cycle_mod">
+             <widget class="QRadioButton" name="radioButton_all_value_mod">
               <property name="text">
-               <string>All value mod</string>
+               <string>All signal mode</string>
+              </property>
+              <property name="checked">
+               <bool>false</bool>
               </property>
              </widget>
             </item>
@@ -955,6 +966,9 @@
              <widget class="QRadioButton" name="radioButton_filter_mod">
               <property name="text">
                <string>Filter mod</string>
+              </property>
+              <property name="checked">
+               <bool>true</bool>
               </property>
              </widget>
             </item>
@@ -981,29 +995,16 @@
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="groupBox">
+        <widget class="QGroupBox" name="groupBox_14">
          <property name="title">
-          <string>Log</string>
+          <string>Total:</string>
          </property>
-         <layout class="QHBoxLayout" name="horizontalLayout_3">
+         <layout class="QVBoxLayout" name="verticalLayout_9">
           <item>
-           <widget class="QTextBrowser" name="textBrowser_log"/>
+           <widget class="QTextBrowser" name="textBrowser_all_info"/>
           </item>
          </layout>
         </widget>
-       </item>
-       <item>
-        <spacer name="verticalSpacer_3">
-         <property name="orientation">
-          <enum>Qt::Vertical</enum>
-         </property>
-         <property name="sizeHint" stdset="0">
-          <size>
-           <width>20</width>
-           <height>40</height>
-          </size>
-         </property>
-        </spacer>
        </item>
       </layout>
      </widget>
@@ -1015,7 +1016,7 @@
     <rect>
      <x>0</x>
      <y>0</y>
-     <width>1204</width>
+     <width>1202</width>
      <height>22</height>
     </rect>
    </property>
