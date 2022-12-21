@@ -1339,6 +1339,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def price_near_line(self, top_line_diff, bottom_line_diff, proof, near_value):
 
+        result_top = False
+        result_bot = False
+
         lines_signal_list = []
         self.textBrowser_all_info.setText('_Hello trader__')
 
@@ -1370,10 +1373,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         print(price_value)
         print(self.y_price_list)
         index_price = (self.y_price_list.index(price_value))
-        procent_top = (self.top_line_y[index_price] * 30 / 100)
+        procent_top = (self.top_line_y[index_price] * near_value / 100)
+        print(self.top_line_y[index_price])
         top_value = self.top_line_y[index_price] - procent_top
         print(top_value)
-        procent_bot = self.bot_line_y[index_price] * 30 / 100
+        procent_bot = self.bot_line_y[index_price] * near_value / 100
         bot_value = self.bot_line_y[index_price] + procent_bot
 
         if price_value > top_value:
@@ -1381,11 +1385,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if price_value < bot_value:
             result_bot = True
-
-
-
-
-
 
         if top_y > price_y > bot_y:
             self.textBrowser_all_info.append(f'Ціна в торговому діапазоні {self.company_name}')
@@ -1414,7 +1413,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 where_price = 'Down'
 
         if rebound_tendention_recognize_top[-1] == 'Down':
-            if near_value > value_for_rebound_split_top[-1][-1] > 0:
+            if result_top and value_for_rebound_split_top[-1][-1] > 0:
                 if self.if_use_lines == 'True':
                     self.textBrowser_all_info.append(f'Ціна наближається до лінії з низу вверх {self.company_name} ')
                     self.label_lines_ansver.setText('The price is approaching the resistance line')
@@ -1423,7 +1422,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     self.fm_line_special = ['The price is approaching the resistance line']
 
         if rebound_tendention_recognize_bottom[-1] == 'Up':
-            if value_for_rebound_split_bottom[-1][-1] < 0 and abs(value_for_rebound_split_bottom[-1][-1]) < near_value:
+            if result_bot and value_for_rebound_split_bottom[-1][-1] < 0:
                 if self.if_use_lines == 'True':
                     self.label_lines_ansver.setText('The price is approaching the support line')
                     self.textBrowser_all_info.append(f'Ціна наближається до лінії зверху вниз {self.company_name}')
@@ -1434,8 +1433,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if rebound_tendention_recognize_top[0] == 'Down':
             if min(value_for_rebound_split_top[0]) and min(value_for_rebound_split_top[1]) > 0:
                 if min(value_for_rebound_split_top[0]) == value_for_rebound_split_top[0][-1]:
-                    if min(value_for_rebound_split_top[0]) <= near_value:
+                    if result_top:
                         if len(value_for_rebound_split_top[1]) >= proof:
+                            print(value_for_rebound_split_top)
                             if where_price == 'Midle':
                                 if self.if_use_lines == 'True':
                                     self.textBrowser_all_info.append(f'Відскок від лінії опору вниз {self.company_name}')
@@ -1447,7 +1447,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if rebound_tendention_recognize_bottom[0] == 'Up':
             if max(value_for_rebound_split_bottom[0]) and max(value_for_rebound_split_bottom[1]) < 0:
                 if max(value_for_rebound_split_bottom[0]) == value_for_rebound_split_bottom[0][-1]:
-                    if abs(min(value_for_rebound_split_bottom[0])) <= near_value:
+                    if result_bot:
                         if len(value_for_rebound_split_bottom[1]) >= proof:
                             if self.if_use_lines == 'True':
                                 self.textBrowser_all_info.append(f'Відскок від лінії підтримки вверх {self.company_name}')
