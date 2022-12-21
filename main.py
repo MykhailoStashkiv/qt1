@@ -163,6 +163,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
 
+        self.y_price_list = []
+        self.top_line_y = []
+        self.bot_line_y = []
         self.trend_ratio = None
         self.bot_line_candles = None
         self.top_line_candles = None
@@ -1282,12 +1285,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         x_date_list = []
         top_line_diff = []
         bottom_line_diff = []
+        self.y_price_list = []
+        self.top_line_y = []
+        self.bot_line_y = []
 
         self.label_lines_ansver.setText('Neutral')
         proof_period = self.line_settings['Proof period']
         near_line_value = self.line_settings['Range between']
-
-
 
         def find_y_coords(x_find):
 
@@ -1309,12 +1313,16 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         y_price_list.reverse()
         x_date_list.reverse()
 
+        self.y_price_list = y_price_list
+
         # Отримання списків з різницями між ціною та лініями
         for x, r in zip(x_date_list, range(len(x_date_list))):
             top_line_diff.append(find_y_coords(x)[0] - y_price_list[r])
+            self.top_line_y.append(find_y_coords(x)[0])
             # print('TOP: Координати лінії ', find_y_coords(x)[0], "Координати ціни ", y_price_list[r], 'Різниця ',
             #       find_y_coords(x)[0] - y_price_list[r])
             bottom_line_diff.append(find_y_coords(x)[1] - y_price_list[r])
+            self.bot_line_y.append(find_y_coords(x)[1])
             # print('BOT: Координати лінії ', find_y_coords(x)[1], "Координати ціни ", y_price_list[r], 'Різниця ',
             #       find_y_coords(x)[1] - y_price_list[r])
 
@@ -1354,14 +1362,30 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         price_y = self.df['Close'][-1]
         where_price = None
 
-        print(top_y)
-        print(price_y)
-        print(bot_y)
-        print(value_for_rebound_split_top[0])
-        print(min(value_for_rebound_split_top[0]))
-        print(value_for_rebound_split_bottom[-1][-1], 'bot')
-        print(abs(value_for_rebound_split_bottom[-1][-1]), 'bot')
-        print(value_for_rebound_split_top[-1][-1], 'top')
+        print(value_for_rebound_split_top)
+        print(self.top_line_y)
+        price = tendetion_split(self.y_price_list)[-2:]
+        print(price)
+        price_value = price[-1][0]
+        print(price_value)
+        print(self.y_price_list)
+        index_price = (self.y_price_list.index(price_value))
+        procent_top = (self.top_line_y[index_price] * 30 / 100)
+        top_value = self.top_line_y[index_price] - procent_top
+        print(top_value)
+        procent_bot = self.bot_line_y[index_price] * 30 / 100
+        bot_value = self.bot_line_y[index_price] + procent_bot
+
+        if price_value > top_value:
+            result_top = True
+
+        if price_value < bot_value:
+            result_bot = True
+
+
+
+
+
 
         if top_y > price_y > bot_y:
             self.textBrowser_all_info.append(f'Ціна в торговому діапазоні {self.company_name}')
