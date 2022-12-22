@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import QApplication, QMainWindow
 
 from config import Config
 from MainWindow import *
+import finplot.pdplot
 import finplot as fplt
 import yfinance
 import numpy as np
@@ -266,7 +267,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # self.pushButton_cycle.clicked.connect(self.filter_mod)
         self.pushButton_settings.clicked.connect(self.open_settings_window)
 
-
         # If you use MACD
         self.checkBox_where_is_macd.stateChanged.connect(self.if_you_use_function_func)
         self.checkBox_macd_cross.stateChanged.connect(self.if_you_use_function_func)
@@ -296,7 +296,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.comboBox_data_base.currentTextChanged.connect(self.satlabel_data_base)
 
         self.config = Config()
-
 
         valid_period = ['y', 'mo', 'd', 'm']
         for i in valid_period:
@@ -357,8 +356,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.comboBox_interval.setCurrentText(self.config.interval)
         self.comboBox_favorite_company.currentTextChanged.connect(self.show_info)
 
-
-
         def save_cfg():
             self.config.favorite_company_name = self.lineEdit_ticker_name.text()
             self.config.period_value = self.spinBox_period.value()
@@ -390,7 +387,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.main_ema_func()
         self.main_signal_func()
 
-
     def create_company_csv(self):
         my_list = []
         company_list = self.config.favorite_company_list
@@ -418,9 +414,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_data_base.setText(f'Data Base My list: {my} items')
         if self.comboBox_data_base.currentText() == 'S&P 500':
             self.label_data_base.setText(f'Data Base S&P 500: {sp500} items')
-
-
-
 
     def choise_mod(self):
         if self.radioButton_all_value_mod.isChecked():
@@ -551,9 +544,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         os.remove('all_value_mod.csv')
 
         for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
-                                                           where_macd,
-                                                           macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                           line, kn):
+                                                               where_macd,
+                                                               macd_cross, macd_tendention, where_rsi, rsi_tendention,
+                                                               line, kn):
             temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn]
             total_result.append(temp)
 
@@ -565,7 +558,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.textBrowser_all_info.append(f'Information has been updated!')
 
     def filter_mod(self):
-
 
         main_ema_cd_dictionary = {'Up': 'Buy', 'Down': 'Sell'}
         where_macd_cb_dictionary = {'MACD overbought': 'Sell', 'MACD oversold': 'Buy'}
@@ -642,7 +634,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             det_errors += 2
 
                     if self.fm_if_use_macd_cross == 'True':
-                        if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != self.main_signal_macd[1]:
+                        if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != self.main_signal_macd[
+                            1]:
                             det_errors += 4
 
                     if self.fm_if_use_macd_tendention == 'True':
@@ -651,7 +644,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             det_errors += 8
 
                     if self.fm_if_use_where_is_rsi == 'True':
-                        if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != self.main_signal_rsi[0]:
+                        if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != self.main_signal_rsi[
+                            0]:
                             det_errors += 16
 
                     if self.fm_if_use_rsi_tendention == 'True':
@@ -714,13 +708,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         os.remove('filter_mod.csv')
 
-        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction, where_macd,
-                                                       macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                       line, comp_name):
+        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
+                                                               where_macd,
+                                                               macd_cross, macd_tendention, where_rsi, rsi_tendention,
+                                                               line, comp_name):
             temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn]
             total_result.append(temp)
 
-        df = pd.DataFrame(total_result, columns=['Tiker_name','Trend ratio', 'Price', 'Today', 'Trend_direction',
+        df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
                                                  'Where is MACD', 'MACD Cross', 'MACD Tendention',
                                                  'Where id RSI', 'RSI Tendention', 'Line', 'Company_name'])
         df.to_csv('filter_mod.csv')
@@ -1019,7 +1014,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if value[1] > max_coords[1]:
                     max_coords = value
             return max_coords
-        
+
         self.top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
         self.top_line_end = get_max_y_coord(self.rmax()[1:])
         x_top = len(self.df.values)
@@ -1347,7 +1342,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         all_value_top = tendetion_split(top_line_diff)
         value_for_rebound_split_top = all_value_top[-2:]
-        value_for_fake_rebound_split_top = all_value_top[-4:]
+        value_for_fake_rebound_split_top = all_value_top[-2:]
 
         rebound_tendention_recognize_top = tendention_recognize(value_for_rebound_split_top)
         fake_rebount_tendention_recognize_top = tendention_recognize(value_for_fake_rebound_split_top)
@@ -1355,7 +1350,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         all_value_bottom = tendetion_split(bottom_line_diff)
 
         value_for_rebound_split_bottom = all_value_bottom[-2:]
-        value_for_fake_rebound_split_bottom = all_value_bottom[-4:]
+        value_for_fake_rebound_split_bottom = all_value_bottom[-2:]
 
         rebound_tendention_recognize_bottom = tendention_recognize(value_for_rebound_split_bottom)
         fake_rebount_tendention_recognize_bottom = tendention_recognize(value_for_fake_rebound_split_top)
@@ -1365,20 +1360,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         price_y = self.df['Close'][-1]
         where_price = None
 
-        print(value_for_rebound_split_top)
-        print(self.top_line_y)
         price = tendetion_split(self.y_price_list)[-2:]
-        print(price)
         price_value = price[-1][0]
-        print(price_value)
-        print(self.y_price_list)
         index_price = (self.y_price_list.index(price_value))
         procent_top = (self.top_line_y[index_price] * near_value / 100)
-        print(self.top_line_y[index_price])
         top_value = self.top_line_y[index_price] - procent_top
-        print(top_value)
         procent_bot = self.bot_line_y[index_price] * near_value / 100
         bot_value = self.bot_line_y[index_price] + procent_bot
+
 
         if price_value > top_value:
             result_top = True
@@ -1434,23 +1423,37 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             if min(value_for_rebound_split_top[0]) and min(value_for_rebound_split_top[1]) > 0:
                 if min(value_for_rebound_split_top[0]) == value_for_rebound_split_top[0][-1]:
                     if result_top:
-                        if len(value_for_rebound_split_top[1]) >= proof:
-                            print(value_for_rebound_split_top)
+                        if proof <= len(value_for_rebound_split_top[1]) < proof + 2:
                             if where_price == 'Midle':
                                 if self.if_use_lines == 'True':
-                                    self.textBrowser_all_info.append(f'Відскок від лінії опору вниз {self.company_name}')
+                                    self.textBrowser_all_info.append(
+                                        f'Відскок від лінії опору вниз {self.company_name}')
                                     self.label_lines_ansver.setText('Bounce from the resistance line')
                                     lines_signal_list.append('Sell')
                                 if self.fm_if_use_lines == 'True':
                                     self.fm_line_special = ['Bounce from the resistance line']
 
+        def new_proof_bot():
+            index_plus = find_plus_index(value_for_fake_rebound_split_bottom[-1], 1)[-1]
+            len_value_b = len(value_for_rebound_split_bottom[-1]) - 1
+            result_bot = len_value_b - index_plus
+            return result_bot
+
+        def new_proof_top():
+            index_minus = find_minus_index(value_for_rebound_split_top[-1], 1)[-1]
+            len_value = len(value_for_rebound_split_top[-1]) - 1
+            result_p_t = len_value - index_minus
+            return result_p_t
+
         if rebound_tendention_recognize_bottom[0] == 'Up':
             if max(value_for_rebound_split_bottom[0]) and max(value_for_rebound_split_bottom[1]) < 0:
                 if max(value_for_rebound_split_bottom[0]) == value_for_rebound_split_bottom[0][-1]:
                     if result_bot:
-                        if len(value_for_rebound_split_bottom[1]) >= proof:
+                        if len(value_for_rebound_split_bottom[1]) >= proof and len(value_for_rebound_split_top[1]) \
+                                < proof + 2:
                             if self.if_use_lines == 'True':
-                                self.textBrowser_all_info.append(f'Відскок від лінії підтримки вверх {self.company_name}')
+                                self.textBrowser_all_info.append(
+                                    f'Відскок від лінії підтримки вверх {self.company_name}')
                                 self.label_lines_ansver.setText('Bounce from the support line')
                                 lines_signal_list.append('Buy')
                             if self.fm_if_use_lines == 'True':
@@ -1463,15 +1466,17 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         if x < 0:
                             if value_for_fake_rebound_split_top[0][0] > 0 and \
                                     value_for_fake_rebound_split_top[-1][-1] > 0:
-                                if self.if_use_lines == 'True':
-                                    self.textBrowser_all_info.append('Фейковий пробой лінії ціною з низу вверх, ціна '
-                                                                f'повернулась вниз під лінію {self.company_name}')
-                                    self.label_lines_ansver.setText('Fake breakdown resistance line')
-                                    lines_signal_list.append('Sell')
+                                if proof <= new_proof_top() <= proof + 2:
+                                    if self.if_use_lines == 'True':
+                                        self.textBrowser_all_info.append(
+                                            'Фейковий пробой лінії ціною з низу вверх, ціна '
+                                            f'повернулась вниз під лінію {self.company_name}')
+                                        self.label_lines_ansver.setText('Fake breakdown resistance line')
+                                        lines_signal_list.append('Sell')
+                                        break
+                                    if self.fm_if_use_lines == 'True':
+                                        self.fm_line_special = ['Fake breakdown resistance line']
                                     break
-                                if self.fm_if_use_lines == 'True':
-                                    self.fm_line_special = ['Fake breakdown resistance line']
-                                break
                     break
 
         if rebound_tendention_recognize_top[0] == 'Down':
@@ -1484,7 +1489,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         value_2 = value - (plus_index[-1] + 1)
                         if proof <= value_2 <= proof + 2:
                             if self.if_use_lines == 'True':
-                                self.textBrowser_all_info.append(f'Пробой лінія опору { self.company_name}')
+                                self.textBrowser_all_info.append(f'Пробой лінія опору {self.company_name}')
                                 self.label_lines_ansver.setText('Breakdown resistance line')
                                 lines_signal_list.append('Buy')
                             if self.fm_if_use_lines == 'True':
@@ -1507,21 +1512,23 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                                 self.fm_line_special = ['Breakdown support line']
 
         if fake_rebount_tendention_recognize_bottom[0] == 'Up':
-            if where_price == 'Down':
+            if where_price == 'Midle':
                 for i in range(len(value_for_fake_rebound_split_bottom)):
                     for x in value_for_fake_rebound_split_bottom[i]:
                         if x > 0:
                             if value_for_fake_rebound_split_bottom[0][0] < 0 and \
                                     value_for_fake_rebound_split_bottom[-1][-1] < 0:
-                                if self.if_use_lines == 'True':
-                                    self.textBrowser_all_info.append('Фейковий пробой лінію ціною з верху вниз, ціна '
-                                                                f'повернулась вверх над лінією {self.company_name}')
-                                    self.label_lines_ansver.setText('Fake breakdown support line')
-                                    lines_signal_list.append('Buy')
-                                    break
-                                if self.fm_if_use_lines == 'True':
-                                    self.fm_line_special = ['Fake breakdown support line']
-                    break
+                                if proof <= new_proof_bot() <= proof + 2:
+                                    if self.if_use_lines == 'True':
+                                        self.textBrowser_all_info.append('Фейковий пробой лінію ціною з верху вниз, '
+                                                                         'ціна '
+                                                                         f'повернулась вверх над лінією {self.company_name}')
+                                        self.label_lines_ansver.setText('Fake breakdown support line')
+                                        lines_signal_list.append('Buy')
+                                        break
+                                    if self.fm_if_use_lines == 'True':
+                                        self.fm_line_special = ['Fake breakdown support line']
+                        break
 
         # print(top_y)
         # print(price_y)
@@ -1646,7 +1653,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.if_use_ema = 'False'
             self.label_trend_direction_question.setEnabled(False)
             self.label_trend_direction_ansver.setEnabled(False)
-
 
     def main_signal_func(self):
         main_signal_list = []
@@ -1775,6 +1781,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.line_settings['Support candles'] = wnd.ui.horizontalSlider_candles_support.value()
             self.line_settings['Resistance price'] = wnd.ui.comboBox_resistance.currentText()
             self.line_settings['Support price'] = wnd.ui.comboBox_support.currentText()
+            wnd.form.close()
 
         def reset_value():
             wnd.ui.spinBox_overbought.setValue(70)
@@ -1806,7 +1813,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             wnd.ui.label_range_to_last_crossing.setText('Range to last crossing: ' + range_t_l_c)
 
         def set_text_cb():
-            prices = ['Close','Open', 'High', 'Low']
+            prices = ['Close', 'Open', 'High', 'Low']
             for i in prices:
                 wnd.ui.comboBox_resistance.addItem(i)
                 wnd.ui.comboBox_support.addItem(i)
@@ -1822,6 +1829,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         wnd.ui.horizontalSlider_proof_period_lines.valueChanged.connect(set_label_text)
         wnd.ui.pushButton_save_settings.clicked.connect(save_settings)
         wnd.ui.pushButton_reset.clicked.connect(reset_value)
+
         load_prev_settings()
 
 
