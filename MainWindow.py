@@ -488,24 +488,16 @@ class Ui_MainWindow(object):
         self.verticalLayout_2.addWidget(self.groupBox_14)
         self.horizontalLayout_7.addWidget(self.groupBox_3)
         MainWindow.setCentralWidget(self.centralwidget)
-        self.menubar = QtWidgets.QMenuBar(MainWindow)
-        self.menubar.setGeometry(QtCore.QRect(0, 0, 1202, 22))
-        self.menubar.setObjectName("menubar")
-        self.menuFile = QtWidgets.QMenu(self.menubar)
-        self.menuFile.setFocusPolicy(QtCore.Qt.ClickFocus)
-        self.menuFile.setObjectName("menuFile")
-        MainWindow.setMenuBar(self.menubar)
         self.statusbar = QtWidgets.QStatusBar(MainWindow)
         self.statusbar.setObjectName("statusbar")
         MainWindow.setStatusBar(self.statusbar)
-        self.menubar.addAction(self.menuFile.menuAction())
 
         self.retranslateUi(MainWindow)
         QtCore.QMetaObject.connectSlotsByName(MainWindow)
 
     def retranslateUi(self, MainWindow):
         _translate = QtCore.QCoreApplication.translate
-        MainWindow.setWindowTitle(_translate("MainWindow", "АТС"))
+        MainWindow.setWindowTitle(_translate("MainWindow", "Market filter/ Version 1.0 special for I.Temirkhanov"))
         self.groupBox_6.setTitle(_translate("MainWindow", "All signal mode"))
         self.groupBox_15.setTitle(_translate("MainWindow", "Main signal"))
         self.label_main_signal.setText(_translate("MainWindow", "No data"))
@@ -556,4 +548,3 @@ class Ui_MainWindow(object):
         self.radioButton_filter_mod.setText(_translate("MainWindow", "Filter mod"))
         self.pushButton_cycle.setText(_translate("MainWindow", "Banzai!"))
         self.groupBox_14.setTitle(_translate("MainWindow", "Total:"))
-        self.menuFile.setTitle(_translate("MainWindow", "File"))

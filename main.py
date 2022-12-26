@@ -4,7 +4,6 @@ import sys
 
 import pandas as pd
 from PyQt5.QtWidgets import QApplication, QMainWindow
-
 from config import Config
 from MainWindow import *
 import finplot.pdplot
@@ -323,7 +322,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                          'Bounce from the support line',
                          'Fake breakdown resistance line', 'Fake breakdown support line']
 
-        data_base = ['Nasdaq', 'NYSE', 'S&P 500', 'My list']
+        data_base = ['Nasdaq', 'NYSE', 'S&P 500', 'Crypto', 'My list']
 
         for i in data_base:
             self.comboBox_data_base.addItem(i)
@@ -400,10 +399,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         nasdaq_base = pd.read_csv('nasdaq.csv')
         nyse_base = pd.read_csv('nyse.csv')
         sp500 = pd.read_csv('sp500.csv')
+        crypto = pd.read_csv('Crypto.csv')
         my_list = pd.read_csv('company_list.csv')
         nasdaq = len(nasdaq_base['Symbol'])
         nyse = len(nyse_base['Symbol'])
         sp500 = len(sp500['Symbol'])
+        crypto = len(crypto['Symbol'])
         my = len(my_list['Symbol'])
 
         if self.comboBox_data_base.currentText() == 'Nasdaq':
@@ -414,6 +415,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_data_base.setText(f'Data Base My list: {my} items')
         if self.comboBox_data_base.currentText() == 'S&P 500':
             self.label_data_base.setText(f'Data Base S&P 500: {sp500} items')
+        if self.comboBox_data_base.currentText() == 'Crypto':
+            self.label_data_base.setText(f'Data Base Crypto: {crypto} items')
 
     def choise_mod(self):
         if self.radioButton_all_value_mod.isChecked():
@@ -479,6 +482,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         nasdaq_base = pd.read_csv('nasdaq.csv')
         nyse_base = pd.read_csv('nyse.csv')
         sp500 = pd.read_csv('sp500.csv')
+        crypto = pd.read_csv('Crypto.csv')
         my_list = pd.read_csv('company_list.csv')
 
         if user_choise == 'Nasdaq':
@@ -493,16 +497,19 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if user_choise == 'My list':
             choise = my_list
 
-        company_list = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
-                        'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD',
-                        'INTC',
-                        'SBUX', 'SNY', 'INTU', 'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD',
-                        'VRTX', 'REGN',
-                        'CHTR', 'BKNG', 'MRNA', 'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO',
-                        'MRK',
-                        'NVO', 'PEP', 'GEN', 'ASML', 'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD',
-                        'CSCO',
-                        'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
+        if user_choise == 'Crypto':
+            choise = crypto
+
+        # company_list = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
+        #                 'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD',
+        #                 'INTC',
+        #                 'SBUX', 'SNY', 'INTU', 'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD',
+        #                 'VRTX', 'REGN',
+        #                 'CHTR', 'BKNG', 'MRNA', 'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO',
+        #                 'MRK',
+        #                 'NVO', 'PEP', 'GEN', 'ASML', 'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD',
+        #                 'CSCO',
+        #                 'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
 
         # print(df_other_list['Symbol'][1])
 
@@ -587,6 +594,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         nasdaq_base = pd.read_csv('nasdaq.csv')
         nyse_base = pd.read_csv('nyse.csv')
         sp500 = pd.read_csv('sp500.csv')
+        crypto = pd.read_csv('Crypto.csv')
+
         my_list = pd.read_csv('company_list.csv')
 
         if user_choise == 'Nasdaq':
@@ -600,6 +609,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if user_choise == 'My list':
             choise = my_list
+
+        if user_choise == 'Crypto':
+            choise = crypto
 
         def filter_func(data):
             for i in range(len(data['Symbol'])):
