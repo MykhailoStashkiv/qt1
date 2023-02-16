@@ -14,7 +14,7 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>Market filter/ Version 1.0 special for I.Temirkhanov</string>
+   <string>Market filter</string>
   </property>
   <property name="documentMode">
    <bool>false</bool>

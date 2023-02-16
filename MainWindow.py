@@ -497,7 +497,7 @@ class Ui_MainWindow(object):
 
     def retranslateUi(self, MainWindow):
         _translate = QtCore.QCoreApplication.translate
-        MainWindow.setWindowTitle(_translate("MainWindow", "Market filter/ Version 1.0 special for I.Temirkhanov"))
+        MainWindow.setWindowTitle(_translate("MainWindow", "Market filter"))
         self.groupBox_6.setTitle(_translate("MainWindow", "All signal mode"))
         self.groupBox_15.setTitle(_translate("MainWindow", "Main signal"))
         self.label_main_signal.setText(_translate("MainWindow", "No data"))

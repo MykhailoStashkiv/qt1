@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from glb import *
 
 import pandas as pd
 from PyQt5.QtWidgets import QApplication, QMainWindow
@@ -393,14 +394,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             d = dict(Symbol=i, Company_Name='None')
             my_list.append(d)
         df = pd.DataFrame(my_list)
-        df.to_csv('company_list.csv')
+        df.to_csv(f'{CFG_FOLDER}company_list.csv')
 
     def satlabel_data_base(self):
-        nasdaq_base = pd.read_csv('nasdaq.csv')
-        nyse_base = pd.read_csv('nyse.csv')
-        sp500 = pd.read_csv('sp500.csv')
-        crypto = pd.read_csv('Crypto.csv')
-        my_list = pd.read_csv('company_list.csv')
+        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
+        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
+        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
+        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto.csv')
+        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
         nasdaq = len(nasdaq_base['Symbol'])
         nyse = len(nyse_base['Symbol'])
         sp500 = len(sp500['Symbol'])
@@ -479,11 +480,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         user_choise = self.comboBox_data_base.currentText()
 
-        nasdaq_base = pd.read_csv('nasdaq.csv')
-        nyse_base = pd.read_csv('nyse.csv')
-        sp500 = pd.read_csv('sp500.csv')
-        crypto = pd.read_csv('Crypto.csv')
-        my_list = pd.read_csv('company_list.csv')
+        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
+        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
+        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
+        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto.csv')
+        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
 
         if user_choise == 'Nasdaq':
             choise = nasdaq_base
@@ -548,7 +549,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         cycle_func(choise)
 
-        os.remove('all_value_mod.csv')
+        os.remove(f'{CFG_FOLDER}all_value_mod.csv')
 
         for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
                                                                where_macd,
@@ -561,7 +562,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                                                  'Where is MACD', 'MACD Cross', 'MACD Tendention',
                                                  'Where id RSI', 'RSI Tendention', 'Line', 'Company name'])
 
-        df.to_csv('all_value_mod.csv')
+        df.to_csv(f'{CFG_FOLDER}all_value_mod.csv')
         self.textBrowser_all_info.append(f'Information has been updated!')
 
     def filter_mod(self):
@@ -591,12 +592,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         user_choise = self.comboBox_data_base.currentText()
 
-        nasdaq_base = pd.read_csv('nasdaq.csv')
-        nyse_base = pd.read_csv('nyse.csv')
-        sp500 = pd.read_csv('sp500.csv')
-        crypto = pd.read_csv('Crypto.csv')
+        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
+        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
+        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
+        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto.csv')
 
-        my_list = pd.read_csv('company_list.csv')
+        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
 
         if user_choise == 'Nasdaq':
             choise = nasdaq_base
@@ -718,7 +719,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         filter_func(choise)
 
-        os.remove('filter_mod.csv')
+        os.remove(f'{CFG_FOLDER}filter_mod.csv')
 
         for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
                                                                where_macd,
@@ -730,7 +731,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
                                                  'Where is MACD', 'MACD Cross', 'MACD Tendention',
                                                  'Where id RSI', 'RSI Tendention', 'Line', 'Company_name'])
-        df.to_csv('filter_mod.csv')
+        df.to_csv(f'{CFG_FOLDER}filter_mod.csv')
         self.textBrowser_all_info.append(f'Information has been updated!')
 
     def call_cycle_or_filter_func(self):

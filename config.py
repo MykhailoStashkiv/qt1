@@ -1,3 +1,4 @@
+from glb import *
 import json
 
 
@@ -16,7 +17,7 @@ class Config:
         self.load()
 
     def load(self):
-        with open('settings.cfg', 'r') as file:
+        with open(f'{CFG_FOLDER}settings.cfg', 'r') as file:
             try:
                 self.favorite_company_name = file.readline().strip()
                 self.period_value = int(file.readline())
@@ -33,7 +34,7 @@ class Config:
                 print('Error')
 
     def update(self):
-        file = open('settings.cfg', 'w')
+        file = open(f'{CFG_FOLDER}settings.cfg', 'w')
         file.write(self.favorite_company_name + '\n')
         file.write(str(self.period_value) + '\n')
         file.write(self.interval_text + '\n')
