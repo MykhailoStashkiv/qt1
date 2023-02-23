@@ -185,7 +185,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.subwindows[wnd] = SubWindow()
 
         # Налаштування MACD
-        self.macd_settings = {'1EMA': 12, '2EMA': 26, 'Signal line': 9, 'When MACD cross': 10, 'Proof period MACD': 1,
+        self.macd_settings = {'1EMA': 26, '2EMA': 12, 'Signal line': 9, 'When MACD cross': 10, 'Proof period MACD': 1,
                               'Range to last crossing': 1}
         # Налаштування RSI
         self.rsi_settings = {'Period': 14, 'Overbought': 70, 'Oversold': 30}
@@ -828,8 +828,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.proof_period_before_macd = self.macd_settings['Range to last crossing']
         self.when_macd_cross = self.macd_settings['When MACD cross']
         self.size = self.macd_settings['Proof period MACD']
-        self.quick_ema = self.macd_settings['1EMA']
-        self.slow_ema = self.macd_settings['2EMA']
+
+        self.slow_ema = self.macd_settings['1EMA']
+        self.quick_ema = self.macd_settings['2EMA']
         self.signal_line = self.macd_settings['Signal line']
 
         self.near_line = self.line_settings['Range between']
@@ -1075,6 +1076,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         macd_value = []
         list_size = len(self.df['macd_diff'].index)
         # Отримання значень MACD у вигляді списку
+        print(self.quick_ema)
+        print(self.slow_ema)
+        print(self.signal_line)
 
         for i in range(list_size):
             macd_list.append((i, self.df['macd_diff'].values[i]))
