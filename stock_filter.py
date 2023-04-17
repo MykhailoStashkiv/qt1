@@ -1,4 +1,3 @@
-import json
 import os
 import sys
 from glb import *
@@ -7,7 +6,6 @@ import pandas as pd
 from PyQt5.QtWidgets import QApplication, QMainWindow
 from config import Config
 from MainWindow import *
-import finplot.pdplot
 import finplot as fplt
 import yfinance
 import numpy as np
@@ -172,9 +170,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.top_line_candles = None
         self.when_macd_cross = None
         self.size = None
-        self.quick_ema = None
-        self.slow_ema = None
-        self.signal_line = None
+        self.fast = None
+        self.slow = None
+        self.signal = None
 
         wnd_list = [
             'setting'
@@ -380,7 +378,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def show_info(self):
         self.get_input_setting()
-        self.main_macd_func()
+        self.main_macd_func(self.fast, self.slow, self.signal)
         self.check_rsi()
         self.main_rsi_func()
         self.main_line_func()
@@ -475,8 +473,13 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         where_rsi = []
         rsi_tendention = []
         line = []
-        kn = []
+        cn = []
+        fast = []
+        slow = []
+        signal = []
         total_result = []
+        win_rate = []
+        return_rate = []
 
         user_choise = self.comboBox_data_base.currentText()
 
@@ -489,17 +492,19 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         if user_choise == 'Nasdaq':
             choise = nasdaq_base
 
-        if user_choise == 'NYSE':
+        elif user_choise == 'NYSE':
             choise = nyse_base
 
-        if user_choise == 'S&P 500':
+        elif user_choise == 'S&P 500':
             choise = sp500
 
-        if user_choise == 'My list':
+        elif user_choise == 'My list':
             choise = my_list
 
-        if user_choise == 'Crypto':
+        elif user_choise == 'Crypto':
             choise = crypto
+        else:
+            raise ValueError
 
         # company_list = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
         #                 'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD',
@@ -515,17 +520,43 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # print(df_other_list['Symbol'][1])
 
         def cycle_func(data):
-            for i in range(len(data['Symbol'])):
+            if 'Win Rate' not in data.columns:
+                print('Відсутня колонка Win Rate!')
+                return
+
+            total_size = len(data['Symbol'])
+
+            for i in range(total_size):
                 print('отримання данних', data['Symbol'][i])
+                x = 100 * i / total_size
+                x = round(x, 2)
+                print(f'Виконано: {x} %')
                 self.df = yfinance.download(data['Symbol'][i], period=self.get_period, interval=self.get_interval)
                 if not len(self.df):
                     continue
                 try:
-                    test = self.df['Close'][-1] * 2
-                    print(test / 2)
+                    fast_csv = (data['Fast'][i])
+                    # fast_csv = 12
+                    slow_csv = (data['Slow'][i])
+                    # slow_csv = 26
+                    signal_csv = (data['Signal'][i])
+                    # signal_csv = 9
+
+                    wr = (data['Win Rate'][i])
+                    rr = (data['Return'][i])
+
                     print(data['Symbol'][i], 'ok')
+
+                    # print(self.fast)
+                    # print(self.slow)
+                    # print(self.signal)
+                    print('FAST', fast_csv)
+                    print('SLOW', slow_csv)
+                    print('SIGNAL', signal_csv)
+
+                    macd_func = self.main_macd_func(fast_csv, slow_csv, signal_csv)
+
                     self.main_ema_func()
-                    self.main_macd_func()
                     self.main_rsi_func()
                     self.main_line_func()
 
@@ -535,32 +566,40 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     trend_direction.append(self.main_ema_func()[0])
                     trend_ratio.append(self.trend_ratio)
 
-                    where_macd.append(self.main_macd_func()[0])
-                    macd_cross.append(self.main_macd_func()[1])
-                    macd_tendention.append(self.main_macd_func()[2])
+                    where_macd.append(macd_func[0])
+                    macd_cross.append(macd_func[1])
+                    macd_tendention.append(macd_func[2])
 
                     rsi_tendention.append(self.main_rsi_func()[1])
                     where_rsi.append(self.main_rsi_func()[0])
 
                     line.append(self.label_lines_ansver.text())
-                    kn.append(data['Company_Name'][i])
+                    cn.append(data['Symbol'][i])
+                    fast.append(fast_csv)
+                    slow.append(slow_csv)
+                    signal.append(signal_csv)
+                    win_rate.append(wr)
+                    return_rate.append(rr)
                 except:
-                    continue
+                    print(f'Проблема при обробці тікеру {data["Symbol"][i]}')
 
         cycle_func(choise)
+        try:
+            os.remove(f'{CFG_FOLDER}all_value_mod.csv')
+        except FileNotFoundError or PermissionError:
+            pass
 
-        os.remove(f'{CFG_FOLDER}all_value_mod.csv')
-
-        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
+        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, cn, f, s, sg, win_r, ret_r in zip(tiker_name, trend_ratio, price, today, trend_direction,
                                                                where_macd,
                                                                macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                               line, kn):
-            temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn]
+                                                               line, cn, fast, slow, signal, win_rate, return_rate):
+            temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, cn, f, s, sg, win_r, ret_r]
             total_result.append(temp)
 
         df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
                                                  'Where is MACD', 'MACD Cross', 'MACD Tendention',
-                                                 'Where id RSI', 'RSI Tendention', 'Line', 'Company name'])
+                                                 'Where id RSI', 'RSI Tendention', 'Line', 'Company name', 'Fast',
+                                                 'Slow', 'Signal', 'Win Rate', 'Return'])
 
         df.to_csv(f'{CFG_FOLDER}all_value_mod.csv')
         self.textBrowser_all_info.append(f'Information has been updated!')
@@ -573,8 +612,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         macd_tendention_cb_dictionary = {'MACD value falling': 'Sell', 'MACD value rissing': 'Buy'}
         where_rsi_cb_dictionary = {'RSI overbought': 'Sell', 'RSI oversold': 'Buy'}
         rsi_tendention_cb_dictionary = {'Value RSI falling': 'Sell', 'Value RSI rising': 'Buy'}
-
-        clear_companyt_list = []
 
         tiker_name = []
         price = []
@@ -601,18 +638,16 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         if user_choise == 'Nasdaq':
             choise = nasdaq_base
-
-        if user_choise == 'NYSE':
+        elif user_choise == 'NYSE':
             choise = nyse_base
-
-        if user_choise == 'S&P 500':
+        elif user_choise == 'S&P 500':
             choise = sp500
-
-        if user_choise == 'My list':
+        elif user_choise == 'My list':
             choise = my_list
-
-        if user_choise == 'Crypto':
+        elif user_choise == 'Crypto':
             choise = crypto
+        else:
+            raise ValueError
 
         def filter_func(data):
             for i in range(len(data['Symbol'])):
@@ -628,7 +663,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                           self.get_interval,
                           '************')
                     self.main_ema_func()
-                    self.main_macd_func()
+                    self.main_macd_func(self.fast, self.slow, self.signal)
                     self.main_rsi_func()
                     self.main_line_func()
                     det_errors = 0
@@ -647,18 +682,18 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                             det_errors += 2
 
                     if self.fm_if_use_macd_cross == 'True':
-                        if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != self.main_signal_macd[
-                            1]:
+                        if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != \
+                                self.main_signal_macd[1]:
                             det_errors += 4
 
                     if self.fm_if_use_macd_tendention == 'True':
-                        if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()] \
-                                != self.main_signal_macd[2]:
+                        if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()] != \
+                                self.main_signal_macd[2]:
                             det_errors += 8
 
                     if self.fm_if_use_where_is_rsi == 'True':
-                        if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != self.main_signal_rsi[
-                            0]:
+                        if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != \
+                                self.main_signal_rsi[0]:
                             det_errors += 16
 
                     if self.fm_if_use_rsi_tendention == 'True':
@@ -829,9 +864,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.when_macd_cross = self.macd_settings['When MACD cross']
         self.size = self.macd_settings['Proof period MACD']
 
-        self.slow_ema = self.macd_settings['1EMA']
-        self.quick_ema = self.macd_settings['2EMA']
-        self.signal_line = self.macd_settings['Signal line']
+        self.slow = self.macd_settings['1EMA']
+        self.fast = self.macd_settings['2EMA']
+        self.signal = self.macd_settings['Signal line']
 
         self.near_line = self.line_settings['Range between']
         self.proof_period_line = self.line_settings['Proof period']
@@ -924,9 +959,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     # Функція додавання лінії на графік
     def show_graf(self):
-        one_ema = self.quick_ema
-        two_ema = self.slow_ema
-        signal_line = self.signal_line
+        one_ema = self.fast
+        two_ema = self.slow
+        signal_line = self.signal
 
         temp_test = 1
         ax, ax2, axv = fplt.create_plot(self.company_name, rows=3)
@@ -1060,7 +1095,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # print('bot start', self.bottom_line_start)
         # print('bot end', self.bottom_new_line_end)
 
-    def main_macd_func(self):
+    def main_macd_func(self, fast, slow, signal):
         self.label_macd_cross_ansver.setText('Neutral')
         self.label_macd_tendetion_ansver.setText('Neutral')
         self.label_where_macd_ansver.setText('Neutral')
@@ -1068,17 +1103,20 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # one_ema = self.macd_settings['1EMA']
         # two_ema = self.macd_settings['2EMA']
         # signal_line = self.macd_settings['Signal line']
+        # print(fast)
+        # print(slow)
+        # print(signal)
 
-        macd = self.df.Close.ewm(span=self.quick_ema).mean() - self.df.Close.ewm(span=self.slow_ema).mean()
-        signal = macd.ewm(span=self.signal_line).mean()
+        macd = self.df.Close.ewm(span=fast).mean() - self.df.Close.ewm(span=slow).mean()
+        signal = macd.ewm(span=signal).mean()
         self.df['macd_diff'] = macd - signal
         macd_list = list()
         macd_value = []
         list_size = len(self.df['macd_diff'].index)
         # Отримання значень MACD у вигляді списку
-        print(self.quick_ema)
-        print(self.slow_ema)
-        print(self.signal_line)
+        # print(self.quick_ema)
+        # print(self.slow_ema)
+        # print(self.signal_line)
 
         for i in range(list_size):
             macd_list.append((i, self.df['macd_diff'].values[i]))
@@ -1384,7 +1422,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         top_value = self.top_line_y[index_price] - procent_top
         procent_bot = self.bot_line_y[index_price] * near_value / 100
         bot_value = self.bot_line_y[index_price] + procent_bot
-
 
         if price_value > top_value:
             result_top = True
