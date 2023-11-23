@@ -9,8 +9,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1202</width>
-    <height>756</height>
+    <width>1204</width>
+    <height>762</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -962,6 +962,13 @@
           </item>
           <item>
            <widget class="QComboBox" name="comboBox_data_base"/>
+          </item>
+          <item>
+           <widget class="QPushButton" name="pushButton_buy">
+            <property name="text">
+             <string>Add to list (Buy)</string>
+            </property>
+           </widget>
           </item>
           <item>
            <widget class="QPushButton" name="pushButton_cycle">

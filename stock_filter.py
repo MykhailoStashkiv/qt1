@@ -14,76 +14,103 @@ from settings_form import Ui_Settings_form
 from base_company import base
 
 
-def price_choise(price_choise_text):
-    price_choise_value = None
-    if price_choise_text == 'Open':
-        price_choise_value = 0
-    elif price_choise_text == 'High':
-        price_choise_value = 1
-    elif price_choise_text == 'Low':
-        price_choise_value = 2
-    elif price_choise_text == 'Close':
-        price_choise_value = 3
-    return price_choise_value
+
+def price_selection(price_choice_text):
+    """
+    Перетворює текстовий вибір ціни у відповідне числове значення.
+
+    :param price_choice_text: Текстовий вибір ціни (Open, High, Low, Close).
+    :return: Числове значення, що відповідає вибору ціни.
+    """
+    price_choices = {'Open': 0, 'High': 1, 'Low': 2, 'Close': 3}
+    return price_choices.get(price_choice_text, None)
 
 
-def tendetion_split(points):
-    res = list()
+def split_trend(points):
+    """
+    Розбиває список точок на підсписки відповідно до напрямку тенденції.
 
-    tmp = list()
-    prev = points[0]
+    :param points: Список числових точок.
+    :return: Список списків, що представляють підсписки з точками одного напрямку тенденції.
+    """
+    trend_segments = []
+
+    current_segment = []
+    previous_point = points[0]
     direction = ''
-    for curr in points[1:]:
-        tmp.append(prev)
+
+    for current_point in points[1:]:
+        current_segment.append(previous_point)
+
+        # Визначення напрямку, якщо не визначено
         if not direction:
-            direction = 'up' if curr > prev else 'down'
+            direction = 'up' if current_point > previous_point else 'down'
 
-        if direction == 'up' and curr < prev or direction == 'down' and curr > prev:
-            direction = (lambda d: 'down' if d == 'up' else 'up')(direction)
-            res.append(tmp)
-            tmp = list()
-            tmp.append(prev)
+        # Перевірка зміни напрямку
+        if (direction == 'up' and current_point < previous_point) or (direction == 'down' and current_point > previous_point):
+            direction = 'down' if direction == 'up' else 'up'
+            trend_segments.append(current_segment)
+            current_segment = [previous_point]
+        previous_point = current_point
 
-        prev = curr
+    current_segment.append(previous_point)
+    trend_segments.append(current_segment)
 
-    tmp.append(prev)
-    res.append(tmp)
-    return res
+    return trend_segments
 
 
 def find_plus_index(all_list, size):
+    """
+    Знаходить індекси, де числа в списку стають додатніми після size послідовних від'ємних чисел.
+
+    :param all_list: Список чисел.
+    :param size: Кількість від'ємних чисел перед позитивними.
+    :return: Список індексів, де числа стають додатніми.
+    """
     find_plus_index_i = []
 
+    # Проходимо по списку до (len(all_list) - size) для забезпечення достатньої кількості елементів для перевірки
     for i in range(len(all_list) - size):
 
+        # Якщо поточний елемент вже від'ємний, пропускаємо
         if all_list[i] < 0:
             continue
 
         flag = True
+
+        # Перевіряємо наявність size від'ємних чисел після поточного елемента
         for n in range(1, size + 1):
             if all_list[i + n] > 0:
                 flag = False
                 break
+
+        # Якщо всі size наступних чисел від'ємні, додаємо індекс до результату
         if flag:
             find_plus_index_i.append(i)
+
     return find_plus_index_i
 
     # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
 
 
-def if_value_after_is_negative(all_list, plus_value_index_list):
-    # macd_value = self.check_macd()
-    # find_plus_index = self.find_plus_index()
-    marker = True
-    for m in all_list[plus_value_index_list[-1] + 1:]:
-        if m > 0:
-            marker = False
-    return marker
+def is_value_after_negativ(all_list, plus_value_index_list):
+    """
+    Перевіряє, чи всі значення в списку після останнього позитивного індексу є від'ємними.
 
-    # 3 Функція перевірки Чи ряд чисел ДО також є позитивним
-    # find_plus_index = self.find_plus_index()
-    # macd_value = self.check_macd()
-    # proof_a_macd_trend_before = self.proof_period_before_macd
+    :param all_list: Список значень.
+    :param plus_value_index_list: Список індексів позитивних значень.
+    :return: True, якщо всі значення після останнього позитивного індексу від'ємні, інакше False.
+    """
+    # Якщо список позитивних індексів не порожній
+    if plus_value_index_list:
+        # Визначення останнього позитивного індексу
+        last_positive_index = plus_value_index_list[-1]
+        # Перевірка, чи всі значення після останнього позитивного індексу є від'ємними
+        return all(value <= 0 for value in all_list[last_positive_index + 1:])
+    else:
+        # Якщо список позитивних індексів порожній, то повертаємо False
+        return False
+
 
 
 def if_value_before_is_positive(all_list, plus_value_index_list, proof_before):
@@ -259,6 +286,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.pushButton_add_company.clicked.connect(self.create_company_csv)
         self.pushButton_del_company.clicked.connect(self.del_from_file)
         self.pushButton_del_company.clicked.connect(self.create_company_csv)
+        self.pushButton_buy.clicked.connect(self.journal_trade)
 
         self.pushButton_cycle.clicked.connect(self.get_input_setting)
         self.pushButton_cycle.clicked.connect(self.call_cycle_or_filter_func)
@@ -321,7 +349,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                          'Bounce from the support line',
                          'Fake breakdown resistance line', 'Fake breakdown support line']
 
-        data_base = ['Nasdaq', 'NYSE', 'S&P 500', 'Crypto', 'My list']
+        data_base = ['Nasdaq', 'NYSE', 'S&P 500', 'Crypto', 'My list', 'Forex']
 
         for i in data_base:
             self.comboBox_data_base.addItem(i)
@@ -398,12 +426,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
         nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
         sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto.csv')
+        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
         my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
+        forex_base = pd.read_csv(f'{CFG_FOLDER}forex.csv')
         nasdaq = len(nasdaq_base['Symbol'])
         nyse = len(nyse_base['Symbol'])
         sp500 = len(sp500['Symbol'])
         crypto = len(crypto['Symbol'])
+        forex = len(forex_base['Symbol'])
         my = len(my_list['Symbol'])
 
         if self.comboBox_data_base.currentText() == 'Nasdaq':
@@ -416,6 +446,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_data_base.setText(f'Data Base S&P 500: {sp500} items')
         if self.comboBox_data_base.currentText() == 'Crypto':
             self.label_data_base.setText(f'Data Base Crypto: {crypto} items')
+        if self.comboBox_data_base.currentText() == 'Forex':
+            self.label_data_base.setText(f'Data Base Forex: {forex} items')
 
     def choise_mod(self):
         if self.radioButton_all_value_mod.isChecked():
@@ -486,10 +518,16 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
         nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
         sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto.csv')
+        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
         my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
+        forex_base = pd.read_csv(f'{CFG_FOLDER}forex.csv')
 
-        if user_choise == 'Nasdaq':
+
+
+        if user_choise == 'Forex':
+            choise = forex_base
+
+        elif user_choise == 'Nasdaq':
             choise = nasdaq_base
 
         elif user_choise == 'NYSE':
@@ -632,7 +670,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
         nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
         sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto.csv')
+        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
 
         my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
 
@@ -851,10 +889,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         # Вибір ціни для верхньої лінії
         self.price_choise_text_top = self.line_settings['Resistance price']
-        self.price_choise_value_top = price_choise(self.price_choise_text_top)
+        self.price_choise_value_top = price_selection(self.price_choise_text_top)
         # Вибір ціни для нижньої лінії
         self.price_choise_text_bottom = self.line_settings['Support price']
-        self.price_choise_value_bottom = price_choise(self.price_choise_text_bottom)
+        self.price_choise_value_bottom = price_selection(self.price_choise_text_bottom)
 
         self.overbought = self.rsi_settings['Overbought']
         self.oversold = self.rsi_settings['Oversold']
@@ -957,8 +995,24 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     amin.append((i, data[i]))
         return amin
 
+    # def ichimoku_cloud(self, data_prices ,period_perevorot, period_standart, period_verh_line_2):
+    #
+    #     perevorot = (max(data_prices.Close[-period_perevorot:])) - (min(data_prices.Close[-period_perevorot:])) / 2
+    #
+    #     standart = (max(data_prices.Close[-period_standart:])) - min(data_prices.Close[-period_standart:])
+    #     late_line = data_prices.Close[-1]
+    #     Запізнююча лінія наноситься на графік на 26 періодів назад
+        # verh_line = perevorot + standart / 2
+        # Верхня ліня наноситься на графік на 26 періодів вперед
+        # verh_line_2 = (max(data_prices.Close[-period_verh_line_2:])) - (min(data_prices.Close[-period_verh_line_2:])) / 2
+        # Верхня лінія 2 наноситься на 26 періодів веред
+        # plot price and volume
+        # print(df.Close[-period_perevorot:])
+        # return perevorot, standart, late_line, verh_line, verh_line_2
+
     # Функція додавання лінії на графік
     def show_graf(self):
+        
         one_ema = self.fast
         two_ema = self.slow
         signal_line = self.signal
@@ -980,6 +1034,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
         fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
         fplt.plot(self.ema200, ax=ax, color='red')
+        # fplt.plot(self.ichimoku_cloud(self.df,9,26,52), ax=ax, color='red')
         diff = self.df.Close.diff().values
         gains = diff
         losses = -diff
@@ -1133,7 +1188,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         find_plus_index_v = find_plus_index(value, size)
         find_minus_index_v = find_minus_index(value, size)
-        if_value_after_is_negative_v = if_value_after_is_negative(value, find_plus_index_v)
+        if_value_after_is_negative_v = is_value_after_negativ(value, find_plus_index_v)
         if_value_before_is_positive_v = if_value_before_is_positive(value, find_plus_index_v, proof_macd_period_before)
         if_value_after_is_positive_v = if_value_after_is_positive(value, find_minus_index_v)
         if_value_before_is_negative_v = if_value_before_is_negative(value, find_minus_index_v, proof_macd_period_before)
@@ -1192,7 +1247,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     macd_signal_list.append('Neutral')
 
         def macd_tendention():
-            if tendetion_split(value)[-1][0] > tendetion_split(value)[-1][-1]:
+            if split_trend(value)[-1][0] > split_trend(value)[-1][-1]:
                 if self.if_use_macd_tendention == 'True':
                     self.label_macd_tendetion_ansver.setText('MACD value falling')
                     macd_signal_list.append('Sell')
@@ -1287,7 +1342,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     signal_list_rsi.append('Neutral')
 
         def rsi_tendention_func():
-            if tendetion_split(points)[-1][0] > tendetion_split(points)[-1][-1]:
+            if split_trend(points)[-1][0] > split_trend(points)[-1][-1]:
                 if self.if_use_rsi_tendention == 'True':
                     self.label_rsi_tendetion_ansver.setText('Value RSI falling')
                     signal_list_rsi.append('Sell')
@@ -1395,14 +1450,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         lines_signal_list = []
         self.textBrowser_all_info.setText('_Hello trader__')
 
-        all_value_top = tendetion_split(top_line_diff)
+        all_value_top = split_trend(top_line_diff)
         value_for_rebound_split_top = all_value_top[-2:]
         value_for_fake_rebound_split_top = all_value_top[-2:]
 
         rebound_tendention_recognize_top = tendention_recognize(value_for_rebound_split_top)
         fake_rebount_tendention_recognize_top = tendention_recognize(value_for_fake_rebound_split_top)
 
-        all_value_bottom = tendetion_split(bottom_line_diff)
+        all_value_bottom = split_trend(bottom_line_diff)
 
         value_for_rebound_split_bottom = all_value_bottom[-2:]
         value_for_fake_rebound_split_bottom = all_value_bottom[-2:]
@@ -1415,7 +1470,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         price_y = self.df['Close'][-1]
         where_price = None
 
-        price = tendetion_split(self.y_price_list)[-2:]
+        price = split_trend(self.y_price_list)[-2:]
         price_value = price[-1][0]
         index_price = (self.y_price_list.index(price_value))
         procent_top = (self.top_line_y[index_price] * near_value / 100)
@@ -1537,7 +1592,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             if where_price == 'Up':
                 plus_index = find_plus_index(value_for_rebound_split_top[1], 1)
                 if len(plus_index) >= 1:
-                    result = if_value_after_is_negative(value_for_rebound_split_top[1], plus_index)
+                    result = is_value_after_negativ(value_for_rebound_split_top[1], plus_index)
                     if result:
                         value = len(value_for_rebound_split_top[1])
                         value_2 = value - (plus_index[-1] + 1)
@@ -1774,7 +1829,6 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         user_list = [today, com_name, price_now, interval, direction, where_is_macd, macd_cross, macd_tendetion,
                      where_is_rsi,
                      rsi_tendention, line, text]
-
         for i in user_list:
             self.textBrowser_all_info.append(i)
 
@@ -1885,6 +1939,27 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         wnd.ui.pushButton_reset.clicked.connect(reset_value)
 
         load_prev_settings()
+
+    def journal_trade(self):
+        com_name = 'Ticker name: ' + self.company_name + " "
+        price_now = 'Price: ' + str(self.df['Close'][-1]) + " "
+        today = 'Today: ' + str(date.today()) + " "
+        interval = 'Interval: ' + str(self.comboBox_interval.currentText()) + " "
+        period = 'Period: ' + str(self.comboBox_period.currentText()) + " "
+        direction = 'Trend direction: ' + self.label_trend_direction_ansver.text()
+        where_is_macd = 'Where is MACD: ' + self.label_where_macd_ansver.text()
+        macd_cross = 'MACD Cross?: ' + self.label_macd_cross_ansver.text()
+        macd_tendetion = 'MACD value tendention: ' + self.label_macd_tendetion_ansver.text()
+        where_is_rsi = 'Where is RSI: ' + self.label_where_rsi_ansver.text()
+        rsi_tendention = 'RSI value tendention: ' + self.label_rsi_tendetion_ansver.text()
+        line = 'Trend line information: ' + self.label_lines_ansver.text()
+        top_line = 'Resisnace line candles: ' + str(self.line_settings['Resistance candles'])
+        bot_line = 'Support line candles: ' + str(self.line_settings['Support candles'])
+        range_between = 'Near line range: ' + str(self.line_settings['Range between'])
+        user_list = [today, com_name, price_now, interval, direction, where_is_macd, macd_cross, macd_tendetion,
+                     where_is_rsi,
+                     rsi_tendention, line]
+        print(user_list)
 
 
 if __name__ == '__main__':
