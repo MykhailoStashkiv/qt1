@@ -15,102 +15,76 @@ from base_company import base
 
 
 
-def price_selection(price_choice_text):
-    """
-    Перетворює текстовий вибір ціни у відповідне числове значення.
+def price_choise(price_choise_text):
+    price_choise_value = None
+    if price_choise_text == 'Open':
+        price_choise_value = 0
+    elif price_choise_text == 'High':
+        price_choise_value = 1
+    elif price_choise_text == 'Low':
+        price_choise_value = 2
+    elif price_choise_text == 'Close':
+        price_choise_value = 3
+    return price_choise_value
 
-    :param price_choice_text: Текстовий вибір ціни (Open, High, Low, Close).
-    :return: Числове значення, що відповідає вибору ціни.
-    """
-    price_choices = {'Open': 0, 'High': 1, 'Low': 2, 'Close': 3}
-    return price_choices.get(price_choice_text, None)
 
+def tendetion_split(points):
+    res = list()
 
-def split_trend(points):
-    """
-    Розбиває список точок на підсписки відповідно до напрямку тенденції.
-
-    :param points: Список числових точок.
-    :return: Список списків, що представляють підсписки з точками одного напрямку тенденції.
-    """
-    trend_segments = []
-
-    current_segment = []
-    previous_point = points[0]
+    tmp = list()
+    prev = points[0]
     direction = ''
-
-    for current_point in points[1:]:
-        current_segment.append(previous_point)
-
-        # Визначення напрямку, якщо не визначено
+    for curr in points[1:]:
+        tmp.append(prev)
         if not direction:
-            direction = 'up' if current_point > previous_point else 'down'
+            direction = 'up' if curr > prev else 'down'
 
-        # Перевірка зміни напрямку
-        if (direction == 'up' and current_point < previous_point) or (direction == 'down' and current_point > previous_point):
-            direction = 'down' if direction == 'up' else 'up'
-            trend_segments.append(current_segment)
-            current_segment = [previous_point]
-        previous_point = current_point
+        if direction == 'up' and curr < prev or direction == 'down' and curr > prev:
+            direction = (lambda d: 'down' if d == 'up' else 'up')(direction)
+            res.append(tmp)
+            tmp = list()
+            tmp.append(prev)
 
-    current_segment.append(previous_point)
-    trend_segments.append(current_segment)
+        prev = curr
 
-    return trend_segments
+    tmp.append(prev)
+    res.append(tmp)
+    return res
 
 
 def find_plus_index(all_list, size):
-    """
-    Знаходить індекси, де числа в списку стають додатніми після size послідовних від'ємних чисел.
-
-    :param all_list: Список чисел.
-    :param size: Кількість від'ємних чисел перед позитивними.
-    :return: Список індексів, де числа стають додатніми.
-    """
     find_plus_index_i = []
 
-    # Проходимо по списку до (len(all_list) - size) для забезпечення достатньої кількості елементів для перевірки
     for i in range(len(all_list) - size):
 
-        # Якщо поточний елемент вже від'ємний, пропускаємо
         if all_list[i] < 0:
             continue
 
         flag = True
-
-        # Перевіряємо наявність size від'ємних чисел після поточного елемента
         for n in range(1, size + 1):
             if all_list[i + n] > 0:
                 flag = False
                 break
-
-        # Якщо всі size наступних чисел від'ємні, додаємо індекс до результату
         if flag:
             find_plus_index_i.append(i)
-
     return find_plus_index_i
 
     # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
 
 
-def is_value_after_negativ(all_list, plus_value_index_list):
-    """
-    Перевіряє, чи всі значення в списку після останнього позитивного індексу є від'ємними.
+def if_value_after_is_negative(all_list, plus_value_index_list):
+    # macd_value = self.check_macd()
+    # find_plus_index = self.find_plus_index()
+    marker = True
+    for m in all_list[plus_value_index_list[-1] + 1:]:
+        if m > 0:
+            marker = False
+    return marker
 
-    :param all_list: Список значень.
-    :param plus_value_index_list: Список індексів позитивних значень.
-    :return: True, якщо всі значення після останнього позитивного індексу від'ємні, інакше False.
-    """
-    # Якщо список позитивних індексів не порожній
-    if plus_value_index_list:
-        # Визначення останнього позитивного індексу
-        last_positive_index = plus_value_index_list[-1]
-        # Перевірка, чи всі значення після останнього позитивного індексу є від'ємними
-        return all(value <= 0 for value in all_list[last_positive_index + 1:])
-    else:
-        # Якщо список позитивних індексів порожній, то повертаємо False
-        return False
-
+    # 3 Функція перевірки Чи ряд чисел ДО також є позитивним
+    # find_plus_index = self.find_plus_index()
+    # macd_value = self.check_macd()
+    # proof_a_macd_trend_before = self.proof_period_before_macd
 
 
 def if_value_before_is_positive(all_list, plus_value_index_list, proof_before):
@@ -889,10 +863,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         # Вибір ціни для верхньої лінії
         self.price_choise_text_top = self.line_settings['Resistance price']
-        self.price_choise_value_top = price_selection(self.price_choise_text_top)
+        self.price_choise_value_top = price_choise(self.price_choise_text_top)
         # Вибір ціни для нижньої лінії
         self.price_choise_text_bottom = self.line_settings['Support price']
-        self.price_choise_value_bottom = price_selection(self.price_choise_text_bottom)
+        self.price_choise_value_bottom = price_choise(self.price_choise_text_bottom)
 
         self.overbought = self.rsi_settings['Overbought']
         self.oversold = self.rsi_settings['Oversold']
@@ -1188,7 +1162,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         find_plus_index_v = find_plus_index(value, size)
         find_minus_index_v = find_minus_index(value, size)
-        if_value_after_is_negative_v = is_value_after_negativ(value, find_plus_index_v)
+        if_value_after_is_negative_v = if_value_after_is_negative(value, find_plus_index_v)
         if_value_before_is_positive_v = if_value_before_is_positive(value, find_plus_index_v, proof_macd_period_before)
         if_value_after_is_positive_v = if_value_after_is_positive(value, find_minus_index_v)
         if_value_before_is_negative_v = if_value_before_is_negative(value, find_minus_index_v, proof_macd_period_before)
@@ -1247,7 +1221,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     macd_signal_list.append('Neutral')
 
         def macd_tendention():
-            if split_trend(value)[-1][0] > split_trend(value)[-1][-1]:
+            if tendetion_split(value)[-1][0] > tendetion_split(value)[-1][-1]:
                 if self.if_use_macd_tendention == 'True':
                     self.label_macd_tendetion_ansver.setText('MACD value falling')
                     macd_signal_list.append('Sell')
@@ -1342,7 +1316,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     signal_list_rsi.append('Neutral')
 
         def rsi_tendention_func():
-            if split_trend(points)[-1][0] > split_trend(points)[-1][-1]:
+            if tendetion_split(points)[-1][0] > tendetion_split(points)[-1][-1]:
                 if self.if_use_rsi_tendention == 'True':
                     self.label_rsi_tendetion_ansver.setText('Value RSI falling')
                     signal_list_rsi.append('Sell')
@@ -1450,14 +1424,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         lines_signal_list = []
         self.textBrowser_all_info.setText('_Hello trader__')
 
-        all_value_top = split_trend(top_line_diff)
+        all_value_top = tendetion_split(top_line_diff)
         value_for_rebound_split_top = all_value_top[-2:]
         value_for_fake_rebound_split_top = all_value_top[-2:]
 
         rebound_tendention_recognize_top = tendention_recognize(value_for_rebound_split_top)
         fake_rebount_tendention_recognize_top = tendention_recognize(value_for_fake_rebound_split_top)
 
-        all_value_bottom = split_trend(bottom_line_diff)
+        all_value_bottom = tendetion_split(bottom_line_diff)
 
         value_for_rebound_split_bottom = all_value_bottom[-2:]
         value_for_fake_rebound_split_bottom = all_value_bottom[-2:]
@@ -1470,7 +1444,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         price_y = self.df['Close'][-1]
         where_price = None
 
-        price = split_trend(self.y_price_list)[-2:]
+        price = tendetion_split(self.y_price_list)[-2:]
         price_value = price[-1][0]
         index_price = (self.y_price_list.index(price_value))
         procent_top = (self.top_line_y[index_price] * near_value / 100)
@@ -1592,7 +1566,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             if where_price == 'Up':
                 plus_index = find_plus_index(value_for_rebound_split_top[1], 1)
                 if len(plus_index) >= 1:
-                    result = is_value_after_negativ(value_for_rebound_split_top[1], plus_index)
+                    result = if_value_after_is_negative(value_for_rebound_split_top[1], plus_index)
                     if result:
                         value = len(value_for_rebound_split_top[1])
                         value_2 = value - (plus_index[-1] + 1)
