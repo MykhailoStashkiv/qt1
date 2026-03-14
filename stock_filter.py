@@ -3,7 +3,10 @@ import sys
 from glb import *
 
 import pandas as pd
-from PyQt5.QtWidgets import QApplication, QMainWindow
+from PyQt5.QtWidgets import (
+    QApplication, QMainWindow, QDockWidget, QWidget, QVBoxLayout, QPushButton,
+    QDialog, QLabel, QComboBox, QFormLayout, QHBoxLayout, QCheckBox
+)
 from PyQt5.QtCore import QTimer
 from config import Config
 from MainWindow import *
@@ -11,6 +14,7 @@ import finplot as fplt
 import yfinance
 import numpy as np
 from datetime import date
+import time
 from settings_form import Ui_Settings_form
 from base_company import base
 
@@ -37,20 +41,28 @@ def _normalize_ohlcv(df):
     return normalized
 
 
-def cached_download(cache, symbol, period, interval):
+def cached_download(cache, symbol, period, interval, max_age_s=300):
     key = (symbol, period, interval)
-    if key not in cache:
-        data = yfinance.download(
-            symbol,
-            period=period,
-            interval=interval,
-            progress=False,
-            auto_adjust=False,
-            group_by='column',
-            threads=False,
-        )
-        cache[key] = _normalize_ohlcv(data)
-    return cache[key].copy()
+    now = time.time()
+    cache_item = cache.get(key)
+
+    if cache_item is not None:
+        ts, frame = cache_item
+        if now - ts <= max_age_s:
+            return frame.copy()
+
+    data = yfinance.download(
+        symbol,
+        period=period,
+        interval=interval,
+        progress=False,
+        auto_adjust=False,
+        group_by='column',
+        threads=False,
+    )
+    frame = _normalize_ohlcv(data)
+    cache[key] = (now, frame)
+    return frame.copy()
 
 
 def price_choise(price_choise_text):
@@ -197,6 +209,61 @@ class SubWindow:
         self.ui = None
 
 
+
+
+class ScreenerWindow(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.setWindowTitle('Screener')
+        self.resize(420, 280)
+
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+
+        self.data_base = QComboBox()
+        self.data_base.addItems(['Nasdaq', 'NYSE', 'S&P 500', 'Crypto', 'My list', 'Forex'])
+        self.mode = QComboBox()
+        self.mode.addItems(['Filter', 'All value'])
+        self.interval = QComboBox()
+        self.interval.addItems(['1m', '5m', '15m', '1h', '1d', '1wk', '1mo'])
+        self.indicator_checks = {}
+
+        form.addRow(QLabel('Data base'), self.data_base)
+        form.addRow(QLabel('Scan mode'), self.mode)
+        form.addRow(QLabel('Interval'), self.interval)
+        layout.addLayout(form)
+
+        layout.addWidget(QLabel('Indicators for scan/graph'))
+        for name, enabled in self.parent_window.graph_indicator_settings.items():
+            cb = QCheckBox(name)
+            cb.setChecked(enabled)
+            self.indicator_checks[name] = cb
+            layout.addWidget(cb)
+
+        btn_row = QHBoxLayout()
+        run_btn = QPushButton('Run scan')
+        run_btn.clicked.connect(self.run_scan)
+        close_btn = QPushButton('Close')
+        close_btn.clicked.connect(self.close)
+        btn_row.addWidget(run_btn)
+        btn_row.addWidget(close_btn)
+        layout.addLayout(btn_row)
+
+    def run_scan(self):
+        self.parent_window.comboBox_data_base.setCurrentText(self.data_base.currentText())
+        for name, cb in self.indicator_checks.items():
+            self.parent_window.graph_indicator_settings[name] = cb.isChecked()
+        self.parent_window.comboBox_interval.setCurrentText(self.interval.currentText())
+        if self.mode.currentText() == 'Filter':
+            self.parent_window.radioButton_filter_mod.setChecked(True)
+        else:
+            self.parent_window.radioButton_all_value_mod.setChecked(True)
+        self.parent_window.choise_mod()
+        self.parent_window.get_input_setting()
+        self.parent_window.call_cycle_or_filter_func()
+
+
 class MyWindow(QMainWindow, Ui_MainWindow):
     def __init__(self, *args, **kwargs):
         super(MyWindow, self).__init__(*args, **kwargs)
@@ -288,14 +355,30 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.top_trend_line_use = True
         self.bottom_trend_line_use = True
         self.download_cache = {}
+        self.realtime_timer = QTimer(self)
+        self.realtime_timer.timeout.connect(self.refresh_realtime)
+        self.realtime_interval_ms = 60_000
+        self.graph_indicator_settings = {
+            'EMA 20': True,
+            'EMA 50': True,
+            'SMA 20': False,
+            'SMA 50': False,
+            'Bollinger Bands': True,
+            'VWAP': False,
+            'MACD': True,
+            'RSI': True,
+        }
 
         self.setupUi(self)
         self.apply_modern_ui()
+        self.setup_tool_dock()
+        self.setup_indicator_menu()
 
         self.pushButton_show_graph.clicked.connect(fplt.close)
         self.pushButton_show_graph.clicked.connect(self.get_input_setting)
         self.pushButton_show_graph.clicked.connect(self.show_graf)
         self.pushButton_show_graph.clicked.connect(fplt.show)
+        self.pushButton_show_graph.clicked.connect(self.start_realtime_updates)
 
         self.pushButton_add_company.clicked.connect(self.add_to_list)
         self.pushButton_add_company.clicked.connect(self.create_company_csv)
@@ -432,6 +515,99 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             QCheckBox { spacing: 8px; }
             QLabel { color: #e5e7eb; }
         """)
+
+    def setup_tool_dock(self):
+        dock = QDockWidget('Tools', self)
+        dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+
+        btn_graph = QPushButton('Graph')
+        btn_graph.clicked.connect(self.show_graf)
+        btn_screener = QPushButton('Screener')
+        btn_screener.clicked.connect(self.open_screener_window)
+        btn_refresh = QPushButton('Refresh now')
+        btn_refresh.clicked.connect(self.refresh_realtime)
+
+        self.graph_interval_combo = QComboBox()
+        self.graph_interval_combo.addItems(['1m', '5m', '15m', '30m', '1h', '1d', '1wk', '1mo'])
+        self.graph_interval_combo.setCurrentText(self.comboBox_interval.currentText())
+        self.graph_interval_combo.currentTextChanged.connect(self.set_graph_interval)
+
+        layout.addWidget(QLabel('Graph interval'))
+        layout.addWidget(self.graph_interval_combo)
+        layout.addWidget(btn_graph)
+        layout.addWidget(btn_screener)
+        layout.addWidget(btn_refresh)
+        layout.addStretch(1)
+
+        dock.setWidget(panel)
+        self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
+
+    def setup_indicator_menu(self):
+        menu = self.menuBar().addMenu('Indicators')
+        for name in self.graph_indicator_settings:
+            action = menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(self.graph_indicator_settings[name])
+            action.toggled.connect(lambda checked, indicator=name: self.set_indicator(indicator, checked))
+
+        realtime_menu = self.menuBar().addMenu('Realtime')
+        start_action = realtime_menu.addAction('Start realtime updates')
+        stop_action = realtime_menu.addAction('Stop realtime updates')
+        start_action.triggered.connect(self.start_realtime_updates)
+        stop_action.triggered.connect(self.stop_realtime_updates)
+
+    def set_indicator(self, name, enabled):
+        self.graph_indicator_settings[name] = enabled
+
+    def set_graph_interval(self, interval):
+        self.comboBox_interval.setCurrentText(interval)
+        self.get_input_setting(force_refresh=True)
+
+    def open_screener_window(self):
+        dialog = ScreenerWindow(self)
+        dialog.exec_()
+
+    def start_realtime_updates(self):
+        if not self.realtime_timer.isActive():
+            self.realtime_timer.start(self.realtime_interval_ms)
+
+    def stop_realtime_updates(self):
+        self.realtime_timer.stop()
+
+    def refresh_realtime(self):
+        self.get_input_setting(force_refresh=True)
+        if self.df is None or self.df.empty:
+            self.textBrowser_all_info.append('Realtime: no data to refresh.')
+            return
+
+        self.main_macd_func(self.fast, self.slow, self.signal)
+        self.main_rsi_func()
+        self.main_line_func()
+        self.main_ema_func()
+        self.main_signal_func()
+        self.save_market_snapshot()
+
+    def save_market_snapshot(self):
+        if self.df is None or self.df.empty:
+            return
+        last = self.df.iloc[-1]
+        row = {
+            'timestamp': str(date.today()),
+            'ticker': self.company_name,
+            'interval': self.get_interval,
+            'close': float(last.get('Close', np.nan)),
+            'volume': float(last.get('Volume', np.nan)),
+            'signal': self.label_main_signal.text(),
+        }
+        path = f'{CFG_FOLDER}market_snapshot.csv'
+        try:
+            existing = safe_read_csv(path)
+            merged = pd.concat([existing, pd.DataFrame([row])], ignore_index=True)
+        except Exception:
+            merged = pd.DataFrame([row])
+        merged.tail(2000).to_csv(path, index=False)
 
     def show_info(self):
         self.get_input_setting()
@@ -823,7 +999,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         filter_func(choise)
 
-        os.remove(f'{CFG_FOLDER}filter_mod.csv')
+        try:
+            os.remove(f'{CFG_FOLDER}filter_mod.csv')
+        except FileNotFoundError:
+            pass
 
         for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
                                                                where_macd,
@@ -835,7 +1014,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
                                                  'Where is MACD', 'MACD Cross', 'MACD Tendention',
                                                  'Where id RSI', 'RSI Tendention', 'Line', 'Company_name'])
-        df.to_csv(f'{CFG_FOLDER}filter_mod.csv')
+        df.to_csv(f'{CFG_FOLDER}filter_mod.csv', index=False)
         self.textBrowser_all_info.append(f'Information has been updated!')
 
     def call_cycle_or_filter_func(self):
@@ -911,7 +1090,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         return self.company_name
 
     #    Змінні
-    def get_input_setting(self):
+    def get_input_setting(self, force_refresh=False):
 
         self.company_name = self.comboBox_favorite_company.currentText()
 
@@ -941,7 +1120,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.proof_period_line = self.line_settings['Proof period']
         self.top_line_candles = self.line_settings['Resistance candles']
         self.bot_line_candles = self.line_settings['Support candles']
-        self.df = cached_download(self.download_cache, self.company_name, self.get_period, self.get_interval)
+        cache_age = 0 if force_refresh else 300
+        self.df = cached_download(self.download_cache, self.company_name, self.get_period, self.get_interval, max_age_s=cache_age)
 
     def rmax(self):
         return self.relative_max_func(self.top_line_candles, self.price_choise_value_top)
@@ -1052,22 +1232,60 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         signal_line = self.signal
 
         temp_test = 1
-        ax, ax2, axv = fplt.create_plot(self.company_name, rows=3)
+        rows = 1
+        if self.graph_indicator_settings['MACD']:
+            rows += 1
+        if self.graph_indicator_settings['RSI']:
+            rows += 1
+
+        axes = fplt.create_plot(self.company_name, rows=rows)
+        if not isinstance(axes, (tuple, list)):
+            axes = (axes,)
+
+        if rows == 1:
+            ax = axes[0]
+            ax2 = ax
+            axv = ax
+        elif rows == 2:
+            ax, ax2 = axes[0], axes[1]
+            axv = ax2
+        else:
+            ax, ax2, axv = axes[0], axes[1], axes[2]
+
         macd = self.df['Close'].ewm(span=one_ema).mean() - self.df['Close'].ewm(span=two_ema).mean()
         self.ema200 = self.df['Close'].ewm(span=200).mean()
         signal = macd.ewm(span=signal_line).mean()
         self.df['macd_diff'] = macd - signal
 
-        fplt.volume_ocv(self.df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
-
-        fplt.plot(macd, ax=ax2, legend='MACD')
-        fplt.plot(signal, ax=ax2, legend='Signal')
         fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
         fplt.candlestick_ochl(self.df[['Open', 'Close', 'High', 'Low']], ax=ax)
         axo = ax.overlay()
         fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
         fplt.plot(self.df['Volume'].ewm(span=24).mean(), ax=axo, color=1)
-        fplt.plot(self.ema200, ax=ax, color='red')
+
+        if self.graph_indicator_settings['EMA 20']:
+            fplt.plot(self.df['Close'].ewm(span=20).mean(), ax=ax, legend='EMA 20', color='#f59e0b')
+        if self.graph_indicator_settings['EMA 50']:
+            fplt.plot(self.df['Close'].ewm(span=50).mean(), ax=ax, legend='EMA 50', color='#22c55e')
+        if self.graph_indicator_settings['SMA 20']:
+            fplt.plot(self.df['Close'].rolling(20).mean(), ax=ax, legend='SMA 20', color='#38bdf8')
+        if self.graph_indicator_settings['SMA 50']:
+            fplt.plot(self.df['Close'].rolling(50).mean(), ax=ax, legend='SMA 50', color='#a78bfa')
+        if self.graph_indicator_settings['Bollinger Bands']:
+            sma20 = self.df['Close'].rolling(20).mean()
+            std20 = self.df['Close'].rolling(20).std()
+            fplt.plot(sma20 + 2 * std20, ax=ax, legend='BB Upper', color='#94a3b8')
+            fplt.plot(sma20 - 2 * std20, ax=ax, legend='BB Lower', color='#94a3b8')
+        if self.graph_indicator_settings['VWAP'] and 'Volume' in self.df.columns:
+            typical = (self.df['High'] + self.df['Low'] + self.df['Close']) / 3
+            vwap = (typical * self.df['Volume']).cumsum() / self.df['Volume'].replace(0, np.nan).cumsum()
+            fplt.plot(vwap, ax=ax, legend='VWAP', color='#e11d48')
+
+        if self.graph_indicator_settings['MACD']:
+            fplt.volume_ocv(self.df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
+            fplt.plot(macd, ax=ax2, legend='MACD')
+            fplt.plot(signal, ax=ax2, legend='Signal')
+
         # fplt.plot(self.ichimoku_cloud(self.df,9,26,52), ax=ax, color='red')
         diff = self.df['Close'].diff().values
         gains = diff
@@ -1087,9 +1305,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             l_data = losses[i] = ni * v + m * l_data
         rs = gains / losses
         self.df['rsi'] = 100 - (100 / (1 + rs))
-        self.df['rsi'].plot(ax=axv, legend='RSI')
-        fplt.set_y_range(10, 100, ax=axv)
-        fplt.add_horizontal_band(30, 70, ax=axv)
+        if self.graph_indicator_settings['RSI']:
+            self.df['rsi'].plot(ax=axv, legend='RSI')
+            fplt.set_y_range(10, 100, ax=axv)
+            fplt.add_horizontal_band(30, 70, ax=axv)
         # if self.trend_line_use:
         if self.top_trend_line_use:
             def get_y_coord_max(a, b, x):
@@ -1810,6 +2029,44 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             self.label_trend_direction_question.setEnabled(False)
             self.label_trend_direction_ansver.setEnabled(False)
 
+    def selected_indicator_signal(self):
+        if self.df is None or self.df.empty:
+            return 'Neutral'
+
+        score = 0
+        close = self.df['Close'].iloc[-1]
+
+        if self.graph_indicator_settings.get('EMA 20'):
+            ema20 = self.df['Close'].ewm(span=20).mean().iloc[-1]
+            score += 1 if close > ema20 else -1
+
+        if self.graph_indicator_settings.get('EMA 50'):
+            ema50 = self.df['Close'].ewm(span=50).mean().iloc[-1]
+            score += 1 if close > ema50 else -1
+
+        if self.graph_indicator_settings.get('SMA 20'):
+            sma20 = self.df['Close'].rolling(20).mean().iloc[-1]
+            if not np.isnan(sma20):
+                score += 1 if close > sma20 else -1
+
+        if self.graph_indicator_settings.get('SMA 50'):
+            sma50 = self.df['Close'].rolling(50).mean().iloc[-1]
+            if not np.isnan(sma50):
+                score += 1 if close > sma50 else -1
+
+        if self.graph_indicator_settings.get('RSI') and 'rsi' in self.df.columns:
+            rsi = self.df['rsi'].iloc[-1]
+            if rsi > 70:
+                score -= 1
+            elif rsi < 30:
+                score += 1
+
+        if score > 0:
+            return 'Buy'
+        if score < 0:
+            return 'Sell'
+        return 'Neutral'
+
     def main_signal_func(self):
         main_signal_list = []
         main_marker = None
@@ -1826,6 +2083,8 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         for i in self.main_signal_lines:
             main_signal_list.append(i)
+
+        main_signal_list.append(self.selected_indicator_signal())
 
         buy_marker = None
         sell_marker = None
