@@ -1,3 +1,2 @@
-# Paste your OpenAI API key on the first line below.
-# Example: sk-...
-sk-
+# Put your key after =
+OPENAI_API_KEY=

@@ -48,8 +48,8 @@ def ensure_openai_key_file():
     os.makedirs(CFG_FOLDER, exist_ok=True)
     if not os.path.exists(OPENAI_KEY_FILE):
         with open(OPENAI_KEY_FILE, "w", encoding="utf-8") as fh:
-            fh.write("# Paste your OpenAI API key on the first line\n")
-            fh.write("sk-...\n")
+            fh.write("# Put your key after =\n")
+            fh.write("OPENAI_API_KEY=\n")
 
 
 class CandlestickItem(pg.GraphicsObject):
@@ -478,8 +478,16 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
     def _read_openai_key(self):
         ensure_openai_key_file()
         with open(OPENAI_KEY_FILE, "r", encoding="utf-8") as fh:
-            line = fh.readline().strip()
-        return line if line and not line.startswith("#") else ""
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.upper().startswith("OPENAI_API_KEY") and "=" in line:
+                    value = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    return value
+                if line.startswith("sk-"):
+                    return line
+        return ""
 
     def _build_ai_context(self):
         df = self.fetch_market_data(self.ticker, self.period, self.interval, force_refresh=False)
@@ -530,7 +538,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
 
         api_key = self._read_openai_key()
         if not api_key:
-            self.chat_history.append(f"[System] Add API key to: {OPENAI_KEY_FILE}")
+            self.chat_history.append(f"[System] Add key like OPENAI_API_KEY=sk-... in file: {OPENAI_KEY_FILE}")
             return
 
         context = self._build_ai_context()
