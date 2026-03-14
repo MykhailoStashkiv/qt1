@@ -654,12 +654,36 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         ctl.addStretch(1)
         layout.addLayout(ctl)
 
-        self.table = QTableWidget(0, 22)
-        self.table.setHorizontalHeaderLabels([
-            "Ticker", "Price", "Signal", "AllSignals", "RSI", "MACDΔ", "Trend", "LineSignal",
-            "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS", "ROE", "ROA",
-            "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation", "Open"
-        ])
+        self.display_columns = [
+            "Ticker", "Price", "Signal", "EMA20", "EMA50", "SMA20", "SMA50", "RSI_SIG", "MACD_SIG", "LINE_SIG",
+            "AllSignals", "RSI", "MACDΔ", "Trend", "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS",
+            "ROE", "ROA", "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation", "Open"
+        ]
+
+        filter_row = QHBoxLayout()
+        self.filter_ticker = QLineEdit(); self.filter_ticker.setPlaceholderText("Filter ticker...")
+        self.filter_signal = QComboBox(); self.filter_signal.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_trend = QComboBox(); self.filter_trend.addItems(["All", "Up", "Down"])
+        self.filter_line = QComboBox(); self.filter_line.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_rec = QComboBox(); self.filter_rec.addItems(["All", "strong_buy", "buy", "hold", "sell", "strong_sell", "n/a"])
+        self.clear_filter_btn = QPushButton("Clear filters")
+
+        self.filter_ticker.textChanged.connect(self.apply_filters)
+        self.filter_signal.currentTextChanged.connect(self.apply_filters)
+        self.filter_trend.currentTextChanged.connect(self.apply_filters)
+        self.filter_line.currentTextChanged.connect(self.apply_filters)
+        self.filter_rec.currentTextChanged.connect(self.apply_filters)
+        self.clear_filter_btn.clicked.connect(self.clear_filters)
+
+        for w in [QLabel("Filters"), self.filter_ticker, QLabel("Signal"), self.filter_signal,
+                  QLabel("Trend"), self.filter_trend, QLabel("Line"), self.filter_line,
+                  QLabel("Rec"), self.filter_rec, self.clear_filter_btn]:
+            filter_row.addWidget(w)
+        filter_row.addStretch(1)
+        layout.addLayout(filter_row)
+
+        self.table = QTableWidget(0, len(self.display_columns))
+        self.table.setHorizontalHeaderLabels(self.display_columns)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemDoubleClicked.connect(self.open_from_item)
@@ -675,7 +699,8 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             QLabel { color: #f6a500; font-weight: 600; }
             QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
             QPushButton:hover { background: #233247; }
-            QComboBox, QTextBrowser, QTableWidget { background: #111823; border: 1px solid #263445; border-radius: 4px; }
+            QComboBox, QTextBrowser, QTableWidget, QLineEdit { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            QHeaderView::section { background: #1a2433; color: #f0f4fb; border: 1px solid #2f4057; padding: 4px; }
             """
         )
 
@@ -684,7 +709,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             self.universe = self.parent_window.load_universe(self.db_combo.currentText())
             self.scan_index = 0
             self.rows = []
-            self.table.setRowCount(0)
+            self.apply_filters()
             self.scan_active = True
             self.scan_paused = False
             self.log.append(f"Scan started for {len(self.universe)} symbols")
@@ -737,6 +762,13 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             "Ticker": ticker,
             "Price": float(df["Close"].iloc[-1]),
             "Signal": main_signal,
+            "EMA20": votes.get("EMA20", "n/a"),
+            "EMA50": votes.get("EMA50", "n/a"),
+            "SMA20": votes.get("SMA20", "n/a"),
+            "SMA50": votes.get("SMA50", "n/a"),
+            "RSI_SIG": votes.get("RSI", "n/a"),
+            "MACD_SIG": votes.get("MACD", "n/a"),
+            "LINE_SIG": votes.get("LINE", "n/a"),
             "AllSignals": all_signals,
             "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
             "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
@@ -757,27 +789,63 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             "Recommendation": f"{info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')})",
         }
         self.rows.append(row)
-        self.add_row(row)
+        self.apply_filters()
         self.log.append(f"{ticker}: {main_signal}")
 
-    def add_row(self, data):
-        row = self.table.rowCount()
-        self.table.insertRow(row)
-        keys = [
-            "Ticker", "Price", "Signal", "AllSignals", "RSI", "MACDΔ", "Trend", "LineSignal", "MarketCap", "EnterpriseValue",
-            "PE", "ForwardPE", "PB", "PS", "ROE", "ROA", "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation"
-        ]
-        for col, key in enumerate(keys):
-            value = data.get(key, "n/a")
-            if isinstance(value, float):
-                text = "n/a" if np.isnan(value) else f"{value:.4f}" if key == "MACDΔ" else f"{value:.2f}"
-            else:
-                text = str(value)
-            self.table.setItem(row, col, QTableWidgetItem(text))
+    def _passes_filter(self, data):
+        ticker_q = self.filter_ticker.text().strip().upper()
+        if ticker_q and ticker_q not in str(data.get("Ticker", "")).upper():
+            return False
 
-        btn = QPushButton("Open")
-        btn.clicked.connect(lambda _, t=data["Ticker"]: self.parent_window.open_stock_window(t))
-        self.table.setCellWidget(row, 21, btn)
+        signal_q = self.filter_signal.currentText()
+        if signal_q != "All" and data.get("Signal") != signal_q:
+            return False
+
+        trend_q = self.filter_trend.currentText()
+        if trend_q != "All" and data.get("Trend") != trend_q:
+            return False
+
+        line_q = self.filter_line.currentText()
+        if line_q != "All":
+            line_val = str(data.get("LINE_SIG", ""))
+            if line_q not in line_val:
+                return False
+
+        rec_q = self.filter_rec.currentText()
+        if rec_q != "All":
+            rec_val = str(data.get("Recommendation", "")).lower()
+            if rec_q.lower() not in rec_val:
+                return False
+
+        return True
+
+    def _set_table_cell(self, row, col, key, data):
+        value = data.get(key, "n/a")
+        if isinstance(value, float):
+            text = "n/a" if np.isnan(value) else f"{value:.4f}" if key == "MACDΔ" else f"{value:.2f}"
+        else:
+            text = str(value)
+        self.table.setItem(row, col, QTableWidgetItem(text))
+
+    def apply_filters(self):
+        filtered = [row for row in self.rows if self._passes_filter(row)]
+        self.table.setRowCount(0)
+        for data in filtered:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            for col, key in enumerate(self.display_columns[:-1]):
+                self._set_table_cell(row, col, key, data)
+            btn = QPushButton("Open")
+            btn.clicked.connect(lambda _, t=data["Ticker"]: self.parent_window.open_stock_window(t))
+            self.table.setCellWidget(row, len(self.display_columns) - 1, btn)
+
+    def clear_filters(self):
+        self.filter_ticker.clear()
+        self.filter_signal.setCurrentText("All")
+        self.filter_trend.setCurrentText("All")
+        self.filter_line.setCurrentText("All")
+        self.filter_rec.setCurrentText("All")
+        self.apply_filters()
 
     def open_from_item(self, item):
         ticker_item = self.table.item(item.row(), 0)
