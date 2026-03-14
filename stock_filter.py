@@ -22,11 +22,35 @@ def safe_read_csv(path, default_columns=None):
         return pd.DataFrame(columns=default_columns or [])
 
 
+def _normalize_ohlcv(df):
+    if df is None or df.empty:
+        return pd.DataFrame(columns=['Open', 'High', 'Low', 'Close', 'Volume'])
+
+    normalized = df.copy()
+    if isinstance(normalized.columns, pd.MultiIndex):
+        normalized.columns = normalized.columns.get_level_values(0)
+
+    for col in ['Open', 'High', 'Low', 'Close', 'Volume']:
+        if col not in normalized.columns:
+            normalized[col] = np.nan
+
+    return normalized
+
+
 def cached_download(cache, symbol, period, interval):
     key = (symbol, period, interval)
     if key not in cache:
-        cache[key] = yfinance.download(symbol, period=period, interval=interval, progress=False)
-    return cache[key]
+        data = yfinance.download(
+            symbol,
+            period=period,
+            interval=interval,
+            progress=False,
+            auto_adjust=False,
+            group_by='column',
+            threads=False,
+        )
+        cache[key] = _normalize_ohlcv(data)
+    return cache[key].copy()
 
 
 def price_choise(price_choise_text):
@@ -607,7 +631,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
                     today.append(str(date.today()))
                     tiker_name.append(data['Symbol'][i])
-                    price.append(self.df['Close'][-1])
+                    price.append(self.df['Close'].iloc[-1])
                     trend_direction.append(ema_func[0])
                     trend_ratio.append(self.trend_ratio)
 
@@ -701,7 +725,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 if not len(self.df):
                     continue
                 try:
-                    test = self.df['Close'][-1] * 2
+                    test = self.df['Close'].iloc[-1] * 2
                     print(test / 2)
                     print(data['Symbol'][i], 'ok')
                     print('************ ', data['Symbol'][i], 'Period: ', self.get_period, 'Interval: ',
@@ -753,7 +777,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     if det_errors == 0:
                         print(data['Symbol'][i], 'TRUE за всіми критеріями!')
                         tiker_name.append(data['Symbol'][i])
-                        price.append(self.df['Close'][-1])
+                        price.append(self.df['Close'].iloc[-1])
                         today.append(str(date.today()))
                         comp_name.append(data['Company_Name'][i])
 
@@ -1019,15 +1043,18 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     # Функція додавання лінії на графік
     def show_graf(self):
-        
+        if self.df is None or self.df.empty:
+            self.textBrowser_all_info.append('No data to draw graph.')
+            return
+
         one_ema = self.fast
         two_ema = self.slow
         signal_line = self.signal
 
         temp_test = 1
         ax, ax2, axv = fplt.create_plot(self.company_name, rows=3)
-        macd = self.df.Close.ewm(span=one_ema).mean() - self.df.Close.ewm(span=two_ema).mean()
-        self.ema200 = self.df.Close.ewm(span=200).mean()
+        macd = self.df['Close'].ewm(span=one_ema).mean() - self.df['Close'].ewm(span=two_ema).mean()
+        self.ema200 = self.df['Close'].ewm(span=200).mean()
         signal = macd.ewm(span=signal_line).mean()
         self.df['macd_diff'] = macd - signal
 
@@ -1039,10 +1066,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         fplt.candlestick_ochl(self.df[['Open', 'Close', 'High', 'Low']], ax=ax)
         axo = ax.overlay()
         fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
-        fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
+        fplt.plot(self.df['Volume'].ewm(span=24).mean(), ax=axo, color=1)
         fplt.plot(self.ema200, ax=ax, color='red')
         # fplt.plot(self.ichimoku_cloud(self.df,9,26,52), ax=ax, color='red')
-        diff = self.df.Close.diff().values
+        diff = self.df['Close'].diff().values
         gains = diff
         losses = -diff
         with np.errstate(invalid='ignore'):
@@ -1060,9 +1087,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             l_data = losses[i] = ni * v + m * l_data
         rs = gains / losses
         self.df['rsi'] = 100 - (100 / (1 + rs))
-        self.df.rsi.plot(ax=axv, legend='RSI')
+        self.df['rsi'].plot(ax=axv, legend='RSI')
         fplt.set_y_range(10, 100, ax=axv)
-        fplt.add_band(30, 70, ax=axv)
+        fplt.add_horizontal_band(30, 70, ax=axv)
         # if self.trend_line_use:
         if self.top_trend_line_use:
             def get_y_coord_max(a, b, x):
@@ -1077,12 +1104,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         max_coords = value
                 return max_coords
 
-            self.top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
-            self.top_line_end = get_max_y_coord(self.rmax()[1:])
-            x_top = len(self.df.values)
-            y_top = get_y_coord_max(self.top_line_start, self.top_line_end, x_top)
-            self.top_new_line_end = (x_top, y_top)
-            fplt.add_line(self.top_line_start, self.top_new_line_end)
+            rmax_points = self.rmax()
+            if len(rmax_points) >= 2:
+                self.top_line_start = (rmax_points[0][0], rmax_points[0][1])
+                self.top_line_end = get_max_y_coord(rmax_points[1:])
+                x_top = len(self.df.values)
+                y_top = get_y_coord_max(self.top_line_start, self.top_line_end, x_top)
+                self.top_new_line_end = (x_top, y_top)
+                fplt.add_line(self.top_line_start, self.top_new_line_end)
             # print('top start', self.top_line_start)
             # print('top new end', self.top_new_line_end)
             # fplt.add_line(top_line_end, (top_line_end[0], top_line_end[1]+10))
@@ -1101,12 +1130,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                         min_coords = value
                 return min_coords
 
-            self.bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
-            self.bottom_line_end = get_min_y_coord(self.rmin()[1:])
-            x_bottom = len(self.df.values)
-            y_bottom = get_y_coord_min(self.bottom_line_start, self.bottom_line_end, x_bottom)
-            self.bottom_new_line_end = (x_bottom, y_bottom)
-            fplt.add_line(self.bottom_line_start, self.bottom_new_line_end)
+            rmin_points = self.rmin()
+            if len(rmin_points) >= 2:
+                self.bottom_line_start = (rmin_points[0][0], rmin_points[0][1])
+                self.bottom_line_end = get_min_y_coord(rmin_points[1:])
+                x_bottom = len(self.df.values)
+                y_bottom = get_y_coord_min(self.bottom_line_start, self.bottom_line_end, x_bottom)
+                self.bottom_new_line_end = (x_bottom, y_bottom)
+                fplt.add_line(self.bottom_line_start, self.bottom_new_line_end)
 
     # Функція повертає df_test
 
@@ -1169,7 +1200,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         # print(slow)
         # print(signal)
 
-        macd = self.df.Close.ewm(span=fast).mean() - self.df.Close.ewm(span=slow).mean()
+        if self.df is None or self.df.empty:
+            self.main_signal_macd = ['Neutral', 'Neutral', 'Neutral']
+            return self.main_signal_macd
+
+        macd = self.df['Close'].ewm(span=fast).mean() - self.df['Close'].ewm(span=slow).mean()
         signal = macd.ewm(span=signal).mean()
         self.df['macd_diff'] = macd - signal
         macd_list = list()
@@ -1195,6 +1230,11 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         find_plus_index_v = find_plus_index(value, size)
         find_minus_index_v = find_minus_index(value, size)
+
+        if not find_plus_index_v or not find_minus_index_v:
+            self.main_signal_macd = ['Neutral', 'Neutral', 'Neutral']
+            return self.main_signal_macd
+
         if_value_after_is_negative_v = if_value_after_is_negative(value, find_plus_index_v)
         if_value_before_is_positive_v = if_value_before_is_positive(value, find_plus_index_v, proof_macd_period_before)
         if_value_after_is_positive_v = if_value_after_is_positive(value, find_minus_index_v)
@@ -1208,7 +1248,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         def where_is_macd():
 
-            average = (macd[-1] + signal[-1]) / 2
+            average = (macd.iloc[-1] + signal.iloc[-1]) / 2
 
             average_min = (min(macd) + min(signal)) / 2
             average_max = (max(macd) + max(macd)) / 2
@@ -1296,7 +1336,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         return macd_signal_list
 
     def check_rsi(self):
-        diff = self.df.Close.diff().values
+        diff = self.df['Close'].diff().values
         gains = diff
         losses = -diff
         with np.errstate(invalid='ignore'):
@@ -1474,7 +1514,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         top_y = self.top_new_line_end[1]
         bot_y = self.bottom_new_line_end[1]
-        price_y = self.df['Close'][-1]
+        price_y = self.df['Close'].iloc[-1]
         where_price = None
 
         price = tendetion_split(self.y_price_list)[-2:]
@@ -1663,7 +1703,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         signal_ema_list = []
         self.label_trend_direction_ansver.setText('Neutral')
         self.label_trend_ratio_ansver.setText('Neutral')
-        self.ema200 = self.df.Close.ewm(span=200).mean()
+        self.ema200 = self.df['Close'].ewm(span=200).mean()
 
         self.main_signal_ema = 'Neutral'
 
@@ -1677,7 +1717,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 neg += 1
 
         def ema_func_check():
-            if self.df['Close'][-1] < self.ema200[-1]:
+            if self.df['Close'].iloc[-1] < self.ema200.iloc[-1]:
                 signal_ema_list.append('Sell')
                 if self.if_use_ema == 'True':
                     self.label_trend_direction_ansver.setText('Down')
@@ -1816,7 +1856,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.label_main_signal.setText(main_marker)
 
         com_name = 'Ticker name: ' + self.company_name + " "
-        price_now = 'Price: ' + str(self.df['Close'][-1]) + " "
+        price_now = 'Price: ' + str(self.df['Close'].iloc[-1]) + " "
         today = 'Today: ' + str(date.today()) + " "
         interval = 'Interval: ' + str(self.comboBox_interval.currentText()) + " "
         period = 'Period: ' + str(self.comboBox_period.currentText()) + " "
@@ -1949,7 +1989,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
     def journal_trade(self):
         com_name = 'Ticker name: ' + self.company_name + " "
-        price_now = 'Price: ' + str(self.df['Close'][-1]) + " "
+        price_now = 'Price: ' + str(self.df['Close'].iloc[-1]) + " "
         today = 'Today: ' + str(date.today()) + " "
         interval = 'Interval: ' + str(self.comboBox_interval.currentText()) + " "
         period = 'Period: ' + str(self.comboBox_period.currentText()) + " "
