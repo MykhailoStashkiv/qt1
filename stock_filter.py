@@ -1,7 +1,9 @@
 import os
 import sys
 import time
+import json
 from datetime import datetime
+from urllib import request, error
 
 import numpy as np
 import pandas as pd
@@ -39,6 +41,15 @@ from glb import CFG_FOLDER
 INTRADAY_7D = {"1m"}
 INTRADAY_60D = {"2m", "5m", "15m", "30m", "60m", "90m", "1h"}
 DEFAULT_UNIVERSE = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "JPM", "BAC", "V", "MA"]
+OPENAI_KEY_FILE = os.path.join(CFG_FOLDER, "openai_api_key.txt")
+
+
+def ensure_openai_key_file():
+    os.makedirs(CFG_FOLDER, exist_ok=True)
+    if not os.path.exists(OPENAI_KEY_FILE):
+        with open(OPENAI_KEY_FILE, "w", encoding="utf-8") as fh:
+            fh.write("# Paste your OpenAI API key on the first line\n")
+            fh.write("sk-...\n")
 
 
 class CandlestickItem(pg.GraphicsObject):
@@ -210,18 +221,18 @@ class MarketDataMixin:
 
     @staticmethod
     def compute_macd(df):
-        macd = df["Close"].ewm(span=12).mean() - df["Close"].ewm(span=26).mean()
-        sig = macd.ewm(span=9).mean()
+        macd = df["Close"].ewm(span=12, adjust=False).mean() - df["Close"].ewm(span=26, adjust=False).mean()
+        sig = macd.ewm(span=9, adjust=False).mean()
         hist = macd - sig
         return macd, sig, hist
 
     @staticmethod
     def compute_rsi(df, period=14):
         d = df["Close"].diff()
-        gain = d.where(d > 0, 0.0)
-        loss = -d.where(d < 0, 0.0)
-        avg_gain = gain.rolling(period).mean()
-        avg_loss = loss.rolling(period).mean().replace(0, np.nan)
+        gain = d.clip(lower=0)
+        loss = -d.clip(upper=0)
+        avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
+        avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean().replace(0, np.nan)
         rs = avg_gain / avg_loss
         return 100 - (100 / (1 + rs))
 
@@ -295,20 +306,20 @@ class MarketDataMixin:
         details = " | ".join([f"{k}:{v}" for k, v in votes.items()])
         return main, details
 
-    def compute_entry_points(self, df):
+    def compute_line_entry_points(self, df):
         if len(df) < 100:
             return [], []
 
         buy_points = []
         sell_points = []
-        for i in range(60, len(df)):
+        for i in range(80, len(df)):
             chunk = df.iloc[: i + 1]
-            signal, _ = self.compute_signal(chunk)
+            ls = self.line_signal(chunk)
             price = chunk["Close"].iloc[-1]
-            if signal == "BUY":
-                buy_points.append((i, price))
-            elif signal == "SELL":
-                sell_points.append((i, price))
+            if "BUY" in ls:
+                buy_points.append((i, price, ls))
+            elif "SELL" in ls:
+                sell_points.append((i, price, ls))
         return buy_points, sell_points
 
 
@@ -334,10 +345,17 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         right = QWidget(); rl = QVBoxLayout(right)
         self.profile = QTextBrowser()
         self.news = QTextBrowser()
+        self.chat_history = QTextBrowser()
+        self.chat_input = QLineEdit()
+        self.chat_send = QPushButton("Ask AI")
+        self.chat_send.clicked.connect(self.ask_ai)
         self.fs_btn = QPushButton("Open Financial Statements (Annual/Quarterly)")
         self.fs_btn.clicked.connect(self.open_financial_statements)
         rl.addWidget(QLabel("Profile")); rl.addWidget(self.profile, 2)
         rl.addWidget(QLabel("News")); rl.addWidget(self.news, 2)
+        rl.addWidget(QLabel("AI chat (company + reports + indicators)")); rl.addWidget(self.chat_history, 2)
+        rl.addWidget(self.chat_input)
+        rl.addWidget(self.chat_send)
         rl.addWidget(self.fs_btn)
 
         split.addWidget(left); split.addWidget(right); split.setSizes([1050, 430])
@@ -386,11 +404,13 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         ax_price.plot(x, slope * x + intercept, pen=pg.mkPen("#c48bff", width=1.0))
 
         # entry points from selected indicators/signals
-        buy_pts, sell_pts = self.compute_entry_points(df)
-        if buy_pts:
-            ax_price.addItem(pg.ScatterPlotItem([p[0] for p in buy_pts], [p[1] for p in buy_pts], symbol="t1", size=9, brush="#00d1b2"))
-        if sell_pts:
-            ax_price.addItem(pg.ScatterPlotItem([p[0] for p in sell_pts], [p[1] for p in sell_pts], symbol="t", size=9, brush="#ff4d5a"))
+        buy_pts, sell_pts = self.compute_line_entry_points(df)
+        for x_pos, y_pos, _ in buy_pts:
+            arrow = pg.ArrowItem(pos=(x_pos, y_pos), angle=-90, headLen=12, tailLen=10, brush="#00d1b2", pen=pg.mkPen("#00d1b2"))
+            ax_price.addItem(arrow)
+        for x_pos, y_pos, _ in sell_pts:
+            arrow = pg.ArrowItem(pos=(x_pos, y_pos), angle=90, headLen=12, tailLen=10, brush="#ff4d5a", pen=pg.mkPen("#ff4d5a"))
+            ax_price.addItem(arrow)
 
         ax_vol = self.chart_widget.addPlot(row=1, col=0); ax_vol.showGrid(x=True, y=True, alpha=0.15)
         vol_colors = ["#00d1b2" if c >= o else "#ff4d5a" for c, o in zip(df["Close"], df["Open"])]
@@ -455,6 +475,97 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             blocks.append(f"• {item.get('title', 'Untitled')}\n  {item.get('publisher', 'Unknown')}\n  {item.get('link', '')}\n")
         self.news.setText("\n".join(blocks))
 
+    def _read_openai_key(self):
+        ensure_openai_key_file()
+        with open(OPENAI_KEY_FILE, "r", encoding="utf-8") as fh:
+            line = fh.readline().strip()
+        return line if line and not line.startswith("#") else ""
+
+    def _build_ai_context(self):
+        df = self.fetch_market_data(self.ticker, self.period, self.interval, force_refresh=False)
+        info = {}
+        try:
+            info = yfinance.Ticker(self.ticker).info
+        except Exception:
+            pass
+
+        votes = self.indicator_votes(df) if not df.empty else {}
+        line_sig = self.line_signal(df) if not df.empty else "NEUTRAL"
+        line_top = float(df["High"].tail(80).max()) if not df.empty and len(df) >= 80 else None
+        line_bot = float(df["Low"].tail(80).min()) if not df.empty and len(df) >= 80 else None
+
+        # compact statements context
+        try:
+            tk = yfinance.Ticker(self.ticker)
+            fin = tk.financials.head(8).to_dict() if tk.financials is not None and not tk.financials.empty else {}
+            bal = tk.balance_sheet.head(8).to_dict() if tk.balance_sheet is not None and not tk.balance_sheet.empty else {}
+            cf = tk.cashflow.head(8).to_dict() if tk.cashflow is not None and not tk.cashflow.empty else {}
+        except Exception:
+            fin, bal, cf = {}, {}, {}
+
+        context = {
+            "ticker": self.ticker,
+            "price_last": float(df["Close"].iloc[-1]) if not df.empty else None,
+            "info": {
+                "sector": info.get("sector"),
+                "industry": info.get("industry"),
+                "marketCap": info.get("marketCap"),
+                "trailingPE": info.get("trailingPE"),
+                "forwardPE": info.get("forwardPE"),
+                "recommendationKey": info.get("recommendationKey"),
+            },
+            "indicator_votes": votes,
+            "line_signal": line_sig,
+            "line_coords": {"top": line_top, "bottom": line_bot},
+            "financials": fin,
+            "balance_sheet": bal,
+            "cash_flow": cf,
+        }
+        return context
+
+    def ask_ai(self):
+        user_prompt = self.chat_input.text().strip()
+        if not user_prompt:
+            return
+
+        api_key = self._read_openai_key()
+        if not api_key:
+            self.chat_history.append(f"[System] Add API key to: {OPENAI_KEY_FILE}")
+            return
+
+        context = self._build_ai_context()
+        payload = {
+            "model": "gpt-4o-mini",
+            "messages": [
+                {"role": "system", "content": "You are a trading assistant. Use provided company data only. Mention risks and uncertainty."},
+                {"role": "user", "content": f"Company context JSON:\n{json.dumps(context, ensure_ascii=False)[:12000]}\n\nQuestion:\n{user_prompt}"},
+            ],
+            "temperature": 0.2,
+        }
+
+        req = request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+
+        self.chat_history.append(f"[You] {user_prompt}")
+        try:
+            with request.urlopen(req, timeout=45) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            answer = data.get("choices", [{}])[0].get("message", {}).get("content", "No answer")
+        except error.HTTPError as exc:
+            answer = f"HTTP error: {exc.code}"
+        except Exception as exc:
+            answer = f"Request failed: {exc}"
+
+        self.chat_history.append(f"[AI] {answer}")
+        self.chat_input.clear()
+
     def open_financial_statements(self):
         wnd = FinancialStatementsWindow(self, self.ticker)
         wnd.exec_()
@@ -476,6 +587,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.scan_timer = QTimer(self)
         self.scan_timer.timeout.connect(self.scan_next)
 
+        ensure_openai_key_file()
         self._build_ui()
         self._theme()
 
@@ -669,6 +781,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             "RSI": True,
         }
 
+        ensure_openai_key_file()
         self._build_ui()
         self._theme()
         QTimer.singleShot(0, lambda: self.refresh_data(force_refresh=True))
@@ -830,11 +943,13 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         slope, intercept = np.polyfit(x[-80:], close.tail(80), 1)
         ax_price.plot(x, slope * x + intercept, pen=pg.mkPen("#c48bff", width=1.0))
 
-        buy_pts, sell_pts = self.compute_entry_points(df)
-        if buy_pts:
-            ax_price.addItem(pg.ScatterPlotItem([p[0] for p in buy_pts], [p[1] for p in buy_pts], symbol="t1", size=9, brush="#00d1b2"))
-        if sell_pts:
-            ax_price.addItem(pg.ScatterPlotItem([p[0] for p in sell_pts], [p[1] for p in sell_pts], symbol="t", size=9, brush="#ff4d5a"))
+        buy_pts, sell_pts = self.compute_line_entry_points(df)
+        for x_pos, y_pos, _ in buy_pts:
+            arrow = pg.ArrowItem(pos=(x_pos, y_pos), angle=-90, headLen=12, tailLen=10, brush="#00d1b2", pen=pg.mkPen("#00d1b2"))
+            ax_price.addItem(arrow)
+        for x_pos, y_pos, _ in sell_pts:
+            arrow = pg.ArrowItem(pos=(x_pos, y_pos), angle=90, headLen=12, tailLen=10, brush="#ff4d5a", pen=pg.mkPen("#ff4d5a"))
+            ax_price.addItem(arrow)
 
         ax_vol = self.chart_widget.addPlot(row=1, col=0); ax_vol.showGrid(x=True, y=True, alpha=0.15)
         vol_colors = ["#00d1b2" if c >= o else "#ff4d5a" for c, o in zip(df["Close"], df["Open"])]

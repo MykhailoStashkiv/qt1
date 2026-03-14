@@ -1,0 +1,3 @@
+# Paste your OpenAI API key on the first line below.
+# Example: sk-...
+sk-
