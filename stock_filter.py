@@ -238,6 +238,10 @@ class MarketDataMixin:
             "macd_fast": 12,
             "macd_slow": 26,
             "macd_signal": 9,
+            "stoch_k": 14,
+            "stoch_d": 3,
+            "atr_period": 14,
+            "adx_period": 14,
         }
 
     def merge_indicator_params(self, custom=None):
@@ -264,6 +268,38 @@ class MarketDataMixin:
         avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean().replace(0, np.nan)
         rs = avg_gain / avg_loss
         return (100 - (100 / (1 + rs))).fillna(50)
+
+    @staticmethod
+    def compute_stochastic(df, k_period=14, d_period=3):
+        low_min = df["Low"].rolling(k_period).min()
+        high_max = df["High"].rolling(k_period).max()
+        k = ((df["Close"] - low_min) / (high_max - low_min).replace(0, np.nan) * 100).fillna(50)
+        d = k.rolling(d_period).mean().fillna(50)
+        return k, d
+
+    @staticmethod
+    def compute_atr(df, period=14):
+        prev_close = df["Close"].shift(1)
+        tr = pd.concat([
+            (df["High"] - df["Low"]).abs(),
+            (df["High"] - prev_close).abs(),
+            (df["Low"] - prev_close).abs(),
+        ], axis=1).max(axis=1)
+        return tr.ewm(alpha=1 / period, min_periods=period, adjust=False).mean().bfill()
+
+    def compute_adx(self, df, period=14):
+        high = df["High"]
+        low = df["Low"]
+        up_move = high.diff()
+        down_move = -low.diff()
+        plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
+        minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
+        atr = self.compute_atr(df, period=period).replace(0, np.nan)
+        plus_di = pd.Series(plus_dm, index=df.index).ewm(alpha=1 / period, adjust=False).mean() / atr * 100
+        minus_di = pd.Series(minus_dm, index=df.index).ewm(alpha=1 / period, adjust=False).mean() / atr * 100
+        dx = ((plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan) * 100).fillna(0)
+        adx = dx.ewm(alpha=1 / period, adjust=False).mean().fillna(20)
+        return adx, plus_di.fillna(0), minus_di.fillna(0)
 
     def line_signal(self, df):
         if len(df) < 90:
@@ -308,6 +344,10 @@ class MarketDataMixin:
         sma_slow = df["Close"].rolling(max(3, int(p["sma_slow"]))).mean().iloc[-1] if len(df) >= int(p["sma_slow"]) else np.nan
         rsi = self.compute_rsi(df, period=max(2, int(p["rsi_period"]))).iloc[-1] if len(df) > 20 else np.nan
         macd, sig, _ = self.compute_macd(df, fast=max(2, int(p["macd_fast"])), slow=max(3, int(p["macd_slow"])), signal=max(2, int(p["macd_signal"])))
+        stoch_k, stoch_d = self.compute_stochastic(df, k_period=max(3, int(p["stoch_k"])), d_period=max(2, int(p["stoch_d"])))
+        atr = self.compute_atr(df, period=max(2, int(p["atr_period"])))
+        adx, plus_di, minus_di = self.compute_adx(df, period=max(2, int(p["adx_period"])))
+        atr_pct = (atr.iloc[-1] / close * 100) if close and not np.isnan(atr.iloc[-1]) else np.nan
 
         votes = {
             "EMA20": "BUY" if close > ema_fast else "SELL",
@@ -316,6 +356,9 @@ class MarketDataMixin:
             "SMA50": "BUY" if not np.isnan(sma_slow) and close > sma_slow else "SELL",
             "RSI": "BUY" if not np.isnan(rsi) and rsi < float(p["rsi_buy"]) else "SELL" if not np.isnan(rsi) and rsi > float(p["rsi_sell"]) else "NEUTRAL",
             "MACD": "BUY" if macd.iloc[-1] > sig.iloc[-1] else "SELL",
+            "STOCH": "BUY" if stoch_k.iloc[-1] < 20 and stoch_k.iloc[-1] > stoch_d.iloc[-1] else "SELL" if stoch_k.iloc[-1] > 80 and stoch_k.iloc[-1] < stoch_d.iloc[-1] else "NEUTRAL",
+            "ATR": "BUY" if not np.isnan(atr_pct) and atr_pct > 1.0 and close > df["Close"].iloc[-2] else "SELL" if not np.isnan(atr_pct) and atr_pct > 1.0 and close < df["Close"].iloc[-2] else "NEUTRAL",
+            "ADX": "BUY" if adx.iloc[-1] > 20 and plus_di.iloc[-1] > minus_di.iloc[-1] else "SELL" if adx.iloc[-1] > 20 and plus_di.iloc[-1] < minus_di.iloc[-1] else "NEUTRAL",
         }
         votes["LINE"] = self.line_signal(df)
         return votes
@@ -388,6 +431,25 @@ class MarketDataMixin:
         if indicator == "MACD":
             macd, sig, _ = self.compute_macd(df, int(params["macd_fast"]), int(params["macd_slow"]), int(params["macd_signal"]))
             return pd.Series(np.where(macd > sig, 1, -1), index=df.index)
+        if indicator == "STOCH":
+            k, d = self.compute_stochastic(df, int(params["stoch_k"]), int(params["stoch_d"]))
+            sig = pd.Series(0, index=df.index, dtype=float)
+            sig[(k < 20) & (k > d)] = 1
+            sig[(k > 80) & (k < d)] = -1
+            return sig
+        if indicator == "ADX":
+            adx, pdi, mdi = self.compute_adx(df, int(params["adx_period"]))
+            sig = pd.Series(0, index=df.index, dtype=float)
+            sig[(adx > 20) & (pdi > mdi)] = 1
+            sig[(adx > 20) & (pdi < mdi)] = -1
+            return sig
+        if indicator == "ATR":
+            atr = self.compute_atr(df, int(params["atr_period"]))
+            ret = df["Close"].pct_change().fillna(0)
+            sig = pd.Series(0, index=df.index, dtype=float)
+            sig[(atr > atr.rolling(20).mean()) & (ret > 0)] = 1
+            sig[(atr > atr.rolling(20).mean()) & (ret < 0)] = -1
+            return sig.fillna(0)
         return pd.Series(0, index=df.index, dtype=float)
 
     def load_backtest_db(self):
@@ -446,6 +508,13 @@ class MarketDataMixin:
                 for sg in (7, 9, 12):
                     if mf < ms:
                         param_sets.append(("MACD", {"macd_fast": mf, "macd_slow": ms, "macd_signal": sg}))
+        for kp in (9, 14, 21):
+            for dp in (3, 5):
+                if dp < kp:
+                    param_sets.append(("STOCH", {"stoch_k": kp, "stoch_d": dp}))
+        for ap in (10, 14, 21):
+            param_sets.append(("ADX", {"adx_period": ap}))
+            param_sets.append(("ATR", {"atr_period": ap}))
 
         results = []
         best = None
@@ -786,6 +855,8 @@ class BacktestWindow(QDialog, MarketDataMixin):
         self.cache = parent.cache
         self.setWindowTitle("Backtest Lab")
         self.resize(1450, 860)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(1100, 640)
         self._build_ui()
         self._theme()
 
@@ -960,6 +1031,8 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.cache = parent.cache
         self.setWindowTitle("Dynamic Screener")
         self.resize(1500, 780)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(1100, 620)
 
         self.universe = []
         self.scan_index = 0
@@ -994,7 +1067,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         layout.addLayout(ctl)
 
         self.display_columns = [
-            "Ticker", "Price", "Signal", "EMA20", "EMA50", "SMA20", "SMA50", "RSI_SIG", "MACD_SIG", "LINE_SIG",
+            "Ticker", "Price", "Signal", "EMA20", "EMA50", "SMA20", "SMA50", "RSI_SIG", "MACD_SIG", "STOCH_SIG", "ATR_SIG", "ADX_SIG", "LINE_SIG",
             "RSI", "MACDΔ", "Trend", "BT_Return%", "BT_Sharpe", "BT_WinRate%", "BT_Risk%", "BT_Trades",
             "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS",
             "ROE", "ROA", "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation", "Open"
@@ -1009,14 +1082,17 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.filter_sma50 = QComboBox(); self.filter_sma50.addItems(["All", "BUY", "SELL"])
         self.filter_rsi_sig = QComboBox(); self.filter_rsi_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
         self.filter_macd_sig = QComboBox(); self.filter_macd_sig.addItems(["All", "BUY", "SELL"])
+        self.filter_stoch_sig = QComboBox(); self.filter_stoch_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_atr_sig = QComboBox(); self.filter_atr_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_adx_sig = QComboBox(); self.filter_adx_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
         self.filter_line = QComboBox(); self.filter_line.addItems(["All", "BUY", "SELL", "NEUTRAL"])
         self.filter_trend = QComboBox(); self.filter_trend.addItems(["All", "Up", "Down"])
         self.filter_rec = QComboBox(); self.filter_rec.addItems(["All", "strong_buy", "buy", "hold", "sell", "strong_sell", "n/a"])
         self.clear_filter_btn = QPushButton("Clear filters")
 
         for w in [self.filter_ticker, self.filter_signal, self.filter_ema20, self.filter_ema50, self.filter_sma20,
-                  self.filter_sma50, self.filter_rsi_sig, self.filter_macd_sig, self.filter_line, self.filter_trend,
-                  self.filter_rec]:
+                  self.filter_sma50, self.filter_rsi_sig, self.filter_macd_sig, self.filter_stoch_sig, self.filter_atr_sig, self.filter_adx_sig,
+                  self.filter_line, self.filter_trend, self.filter_rec]:
             if isinstance(w, QLineEdit):
                 w.textChanged.connect(self.apply_filters)
             else:
@@ -1027,6 +1103,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
                   QLabel("EMA20"), self.filter_ema20, QLabel("EMA50"), self.filter_ema50,
                   QLabel("SMA20"), self.filter_sma20, QLabel("SMA50"), self.filter_sma50,
                   QLabel("RSI"), self.filter_rsi_sig, QLabel("MACD"), self.filter_macd_sig,
+                  QLabel("Stoch"), self.filter_stoch_sig, QLabel("ATR"), self.filter_atr_sig, QLabel("ADX"), self.filter_adx_sig,
                   QLabel("Line"), self.filter_line, QLabel("Trend"), self.filter_trend,
                   QLabel("Rec"), self.filter_rec, self.clear_filter_btn]:
             filter_row.addWidget(w)
@@ -1135,6 +1212,9 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             "SMA50": votes.get("SMA50", "n/a"),
             "RSI_SIG": votes.get("RSI", "n/a"),
             "MACD_SIG": votes.get("MACD", "n/a"),
+            "STOCH_SIG": votes.get("STOCH", "n/a"),
+            "ATR_SIG": votes.get("ATR", "n/a"),
+            "ADX_SIG": votes.get("ADX", "n/a"),
             "LINE_SIG": votes.get("LINE", "n/a"),
             "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
             "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
@@ -1176,6 +1256,9 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             ("SMA50", self.filter_sma50.currentText()),
             ("RSI_SIG", self.filter_rsi_sig.currentText()),
             ("MACD_SIG", self.filter_macd_sig.currentText()),
+            ("STOCH_SIG", self.filter_stoch_sig.currentText()),
+            ("ATR_SIG", self.filter_atr_sig.currentText()),
+            ("ADX_SIG", self.filter_adx_sig.currentText()),
         ]
         for key, q in checks:
             if q != "All" and str(data.get(key, "")) != q:
@@ -1224,6 +1307,9 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.filter_sma50.setCurrentText("All")
         self.filter_rsi_sig.setCurrentText("All")
         self.filter_macd_sig.setCurrentText("All")
+        self.filter_stoch_sig.setCurrentText("All")
+        self.filter_atr_sig.setCurrentText("All")
+        self.filter_adx_sig.setCurrentText("All")
         self.filter_trend.setCurrentText("All")
         self.filter_line.setCurrentText("All")
         self.filter_rec.setCurrentText("All")
@@ -1273,6 +1359,9 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             "VWAP": True,
             "MACD": True,
             "RSI": True,
+            "STOCH": True,
+            "ATR": False,
+            "ADX": False,
         }
 
         ensure_openai_key_file()
@@ -1305,6 +1394,17 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         form.addRow("Ticker", self.ticker_edit)
         form.addRow("Period", self.period_combo)
         form.addRow("Interval", self.interval_combo)
+        self.win_width_spin = QSpinBox(); self.win_width_spin.setRange(900, 4000); self.win_width_spin.setValue(self.width())
+        self.win_height_spin = QSpinBox(); self.win_height_spin.setRange(700, 2400); self.win_height_spin.setValue(self.height())
+        size_row = QHBoxLayout()
+        size_row.addWidget(QLabel("W")); size_row.addWidget(self.win_width_spin)
+        size_row.addWidget(QLabel("H")); size_row.addWidget(self.win_height_spin)
+        self.apply_size_btn = QPushButton("Apply size")
+        self.apply_size_btn.clicked.connect(lambda: self.resize(self.win_width_spin.value(), self.win_height_spin.value()))
+        self.maximize_btn = QPushButton("Maximize")
+        self.maximize_btn.clicked.connect(self.showMaximized)
+        size_row.addWidget(self.apply_size_btn); size_row.addWidget(self.maximize_btn)
+        form.addRow("Window", size_row)
         rl.addLayout(form)
 
         rl.addWidget(QLabel("Indicators"))
@@ -1341,7 +1441,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             rl.addWidget(btn)
         rl.addStretch(1)
 
-        split.addWidget(left); split.addWidget(right); split.setSizes([1280, 390])
+        split.addWidget(left); split.addWidget(right); split.setSizes([1280, 390]); split.setStretchFactor(0, 5); split.setStretchFactor(1, 2); split.setChildrenCollapsible(False)
 
     def _setup_menu(self):
         tools_menu = self.menuBar().addMenu("Tools")
@@ -1366,6 +1466,16 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             QSplitter::handle { background: #1a2433; }
             """
         )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "win_width_spin"):
+            self.win_width_spin.blockSignals(True)
+            self.win_height_spin.blockSignals(True)
+            self.win_width_spin.setValue(self.width())
+            self.win_height_spin.setValue(self.height())
+            self.win_width_spin.blockSignals(False)
+            self.win_height_spin.blockSignals(False)
 
     def fetch_ticker_info(self, ticker):
         now = time.time()
@@ -1447,6 +1557,10 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             v = vol.replace(0, np.nan); typical = (high + low + close) / 3
             vwap = (typical * v).cumsum() / v.cumsum()
             ax_price.plot(x, vwap, pen=pg.mkPen("#ff8855", width=1.2))
+        if self.indicator_state["ATR"]:
+            atr = self.compute_atr(df, period=14)
+            ax_price.plot(x, close + atr, pen=pg.mkPen("#6ac4ff", width=0.9, style=Qt.DotLine))
+            ax_price.plot(x, close - atr, pen=pg.mkPen("#6ac4ff", width=0.9, style=Qt.DotLine))
 
         # line logic and signals
         top = high.tail(80).max(); bottom = low.tail(80).min(); mid = (top + bottom) / 2
@@ -1485,6 +1599,24 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             ax_rsi.plot(x, rsi, pen=pg.mkPen("#9f7fff", width=1.1))
             ax_rsi.addLine(y=70, pen=pg.mkPen("#ff4d5a", style=Qt.DashLine))
             ax_rsi.addLine(y=30, pen=pg.mkPen("#00d1b2", style=Qt.DashLine))
+            row += 1
+
+        if self.indicator_state["STOCH"]:
+            k, d = self.compute_stochastic(df, 14, 3)
+            ax_st = self.chart_widget.addPlot(row=row, col=0); ax_st.showGrid(x=True, y=True, alpha=0.15)
+            ax_st.plot(x, k, pen=pg.mkPen("#ffd166", width=1.0))
+            ax_st.plot(x, d, pen=pg.mkPen("#06d6a0", width=1.0))
+            ax_st.addLine(y=80, pen=pg.mkPen("#ff4d5a", style=Qt.DashLine))
+            ax_st.addLine(y=20, pen=pg.mkPen("#00d1b2", style=Qt.DashLine))
+            row += 1
+
+        if self.indicator_state["ADX"]:
+            adx, pdi, mdi = self.compute_adx(df, 14)
+            ax_adx = self.chart_widget.addPlot(row=row, col=0); ax_adx.showGrid(x=True, y=True, alpha=0.15)
+            ax_adx.plot(x, adx, pen=pg.mkPen("#f6a500", width=1.1))
+            ax_adx.plot(x, pdi, pen=pg.mkPen("#00d1b2", width=1.0))
+            ax_adx.plot(x, mdi, pen=pg.mkPen("#ff4d5a", width=1.0))
+            ax_adx.addLine(y=20, pen=pg.mkPen("#9ea9b7", style=Qt.DashLine))
 
         self.chart_widget.ci.layout.setRowStretchFactor(0, 4)
 
