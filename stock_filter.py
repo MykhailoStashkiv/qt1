@@ -476,6 +476,10 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         self.news.setText("\n".join(blocks))
 
     def _read_openai_key(self):
+        env_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if env_key:
+            return env_key
+
         ensure_openai_key_file()
         with open(OPENAI_KEY_FILE, "r", encoding="utf-8") as fh:
             for raw in fh:
@@ -552,8 +556,10 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             return
 
         api_key = self._read_openai_key()
-        if not api_key:
-            self.chat_history.append(f"[System] Add key like OPENAI_API_KEY=sk-... in file: {OPENAI_KEY_FILE}")
+        if not api_key or api_key in {"sk-", "sk-..."}:
+            self.chat_history.append(
+                f"[System] Invalid API key. Put OPENAI_API_KEY=sk-... in {OPENAI_KEY_FILE} or set env OPENAI_API_KEY"
+            )
             return
 
         context = self._build_ai_context()
@@ -582,7 +588,22 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
                 data = json.loads(resp.read().decode("utf-8"))
             answer = data.get("choices", [{}])[0].get("message", {}).get("content", "No answer")
         except error.HTTPError as exc:
-            answer = f"HTTP error: {exc.code}"
+            details = ""
+            try:
+                body = exc.read().decode("utf-8")
+                parsed = json.loads(body)
+                details = parsed.get("error", {}).get("message", body)
+            except Exception:
+                details = str(exc)
+
+            if exc.code == 401:
+                answer = (
+                    "HTTP 401 Unauthorized. Перевір ключ OpenAI (OPENAI_API_KEY=...), "
+                    "перезапусти програму після зміни ключа. "
+                    f"Details: {details}"
+                )
+            else:
+                answer = f"HTTP error: {exc.code}. Details: {details}"
         except Exception as exc:
             answer = f"Request failed: {exc}"
 
