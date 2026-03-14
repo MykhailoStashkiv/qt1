@@ -4,6 +4,7 @@ from glb import *
 
 import pandas as pd
 from PyQt5.QtWidgets import QApplication, QMainWindow
+from PyQt5.QtCore import QTimer
 from config import Config
 from MainWindow import *
 import finplot as fplt
@@ -13,6 +14,19 @@ from datetime import date
 from settings_form import Ui_Settings_form
 from base_company import base
 
+
+def safe_read_csv(path, default_columns=None):
+    try:
+        return pd.read_csv(path)
+    except FileNotFoundError:
+        return pd.DataFrame(columns=default_columns or [])
+
+
+def cached_download(cache, symbol, period, interval):
+    key = (symbol, period, interval)
+    if key not in cache:
+        cache[key] = yfinance.download(symbol, period=period, interval=interval, progress=False)
+    return cache[key]
 
 
 def price_choise(price_choise_text):
@@ -249,7 +263,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.rv_price_choise = None
         self.top_trend_line_use = True
         self.bottom_trend_line_use = True
+        self.download_cache = {}
+
         self.setupUi(self)
+        self.apply_modern_ui()
 
         self.pushButton_show_graph.clicked.connect(fplt.close)
         self.pushButton_show_graph.clicked.connect(self.get_input_setting)
@@ -372,16 +389,33 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.company_name = self.comboBox_favorite_company.currentText()
         self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
         self.get_interval = self.comboBox_interval.currentText()
-        # self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        # self.df = cached_download(self.download_cache, self.company_name, self.get_period, self.get_interval)
         # self.df_test = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
 
         self.if_you_use_function_func()
         self.fm_if_you_use_func()
+        QTimer.singleShot(0, self.show_info)
+
+    def apply_modern_ui(self):
+        self.setStyleSheet("""
+            QMainWindow, QWidget { background: #111827; color: #e5e7eb; font-size: 10pt; }
+            QGroupBox { border: 1px solid #374151; border-radius: 8px; margin-top: 10px; padding-top: 10px; }
+            QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #93c5fd; }
+            QPushButton { background: #2563eb; border: none; border-radius: 6px; padding: 6px 10px; color: white; }
+            QPushButton:hover { background: #1d4ed8; }
+            QPushButton:pressed { background: #1e40af; }
+            QLineEdit, QComboBox, QSpinBox, QTextBrowser { background: #1f2937; border: 1px solid #4b5563; border-radius: 6px; padding: 4px; }
+            QCheckBox { spacing: 8px; }
+            QLabel { color: #e5e7eb; }
+        """)
 
     def show_info(self):
         self.get_input_setting()
+        if self.df is None or self.df.empty:
+            self.textBrowser_all_info.append('No market data for selected ticker/interval.')
+            return
+
         self.main_macd_func(self.fast, self.slow, self.signal)
-        self.check_rsi()
         self.main_rsi_func()
         self.main_line_func()
         self.main_ema_func()
@@ -394,21 +428,21 @@ class MyWindow(QMainWindow, Ui_MainWindow):
             d = dict(Symbol=i, Company_Name='None')
             my_list.append(d)
         df = pd.DataFrame(my_list)
-        df.to_csv(f'{CFG_FOLDER}company_list.csv')
+        df.to_csv(f'{CFG_FOLDER}company_list.csv', index=False)
 
     def satlabel_data_base(self):
-        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
-        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
-        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
-        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
-        forex_base = pd.read_csv(f'{CFG_FOLDER}forex.csv')
-        nasdaq = len(nasdaq_base['Symbol'])
-        nyse = len(nyse_base['Symbol'])
-        sp500 = len(sp500['Symbol'])
-        crypto = len(crypto['Symbol'])
-        forex = len(forex_base['Symbol'])
-        my = len(my_list['Symbol'])
+        nasdaq_base = safe_read_csv(f'{CFG_FOLDER}nasdaq.csv', ['Symbol'])
+        nyse_base = safe_read_csv(f'{CFG_FOLDER}nyse.csv', ['Symbol'])
+        sp500 = safe_read_csv(f'{CFG_FOLDER}sp500.csv', ['Symbol'])
+        crypto = safe_read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv', ['Symbol'])
+        my_list = safe_read_csv(f'{CFG_FOLDER}company_list.csv', ['Symbol'])
+        forex_base = safe_read_csv(f'{CFG_FOLDER}forex.csv', ['Symbol'])
+        nasdaq = len(nasdaq_base.get('Symbol', []))
+        nyse = len(nyse_base.get('Symbol', []))
+        sp500 = len(sp500.get('Symbol', []))
+        crypto = len(crypto.get('Symbol', []))
+        forex = len(forex_base.get('Symbol', []))
+        my = len(my_list.get('Symbol', []))
 
         if self.comboBox_data_base.currentText() == 'Nasdaq':
             self.label_data_base.setText(f'Data Base Nasdaq: {nasdaq} items')
@@ -489,12 +523,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         user_choise = self.comboBox_data_base.currentText()
 
-        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
-        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
-        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
-        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
-        forex_base = pd.read_csv(f'{CFG_FOLDER}forex.csv')
+        nasdaq_base = safe_read_csv(f'{CFG_FOLDER}nasdaq.csv', ['Symbol'])
+        nyse_base = safe_read_csv(f'{CFG_FOLDER}nyse.csv', ['Symbol'])
+        sp500 = safe_read_csv(f'{CFG_FOLDER}sp500.csv', ['Symbol'])
+        crypto = safe_read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv', ['Symbol'])
+        my_list = safe_read_csv(f'{CFG_FOLDER}company_list.csv', ['Symbol'])
+        forex_base = safe_read_csv(f'{CFG_FOLDER}forex.csv', ['Symbol'])
 
 
 
@@ -543,7 +577,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 x = 100 * i / total_size
                 x = round(x, 2)
                 print(f'Виконано: {x} %')
-                self.df = yfinance.download(data['Symbol'][i], period=self.get_period, interval=self.get_interval)
+                self.df = cached_download(self.download_cache, data['Symbol'][i], self.get_period, self.get_interval)
                 if not len(self.df):
                     continue
                 try:
@@ -567,23 +601,22 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                     print('SIGNAL', signal_csv)
 
                     macd_func = self.main_macd_func(fast_csv, slow_csv, signal_csv)
-
-                    self.main_ema_func()
-                    self.main_rsi_func()
+                    ema_func = self.main_ema_func()
+                    rsi_func = self.main_rsi_func()
                     self.main_line_func()
 
                     today.append(str(date.today()))
                     tiker_name.append(data['Symbol'][i])
                     price.append(self.df['Close'][-1])
-                    trend_direction.append(self.main_ema_func()[0])
+                    trend_direction.append(ema_func[0])
                     trend_ratio.append(self.trend_ratio)
 
                     where_macd.append(macd_func[0])
                     macd_cross.append(macd_func[1])
                     macd_tendention.append(macd_func[2])
 
-                    rsi_tendention.append(self.main_rsi_func()[1])
-                    where_rsi.append(self.main_rsi_func()[0])
+                    rsi_tendention.append(rsi_func[1])
+                    where_rsi.append(rsi_func[0])
 
                     line.append(self.label_lines_ansver.text())
                     cn.append(data['Symbol'][i])
@@ -613,7 +646,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                                                  'Where id RSI', 'RSI Tendention', 'Line', 'Company name', 'Fast',
                                                  'Slow', 'Signal', 'Win Rate', 'Return'])
 
-        df.to_csv(f'{CFG_FOLDER}all_value_mod.csv')
+        df.to_csv(f'{CFG_FOLDER}all_value_mod.csv', index=False)
         self.textBrowser_all_info.append(f'Information has been updated!')
 
     def filter_mod(self):
@@ -641,12 +674,12 @@ class MyWindow(QMainWindow, Ui_MainWindow):
 
         user_choise = self.comboBox_data_base.currentText()
 
-        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
-        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
-        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
+        nasdaq_base = safe_read_csv(f'{CFG_FOLDER}nasdaq.csv', ['Symbol'])
+        nyse_base = safe_read_csv(f'{CFG_FOLDER}nyse.csv', ['Symbol'])
+        sp500 = safe_read_csv(f'{CFG_FOLDER}sp500.csv', ['Symbol'])
+        crypto = safe_read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv', ['Symbol'])
 
-        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
+        my_list = safe_read_csv(f'{CFG_FOLDER}company_list.csv', ['Symbol'])
 
         if user_choise == 'Nasdaq':
             choise = nasdaq_base
@@ -664,7 +697,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         def filter_func(data):
             for i in range(len(data['Symbol'])):
                 print(f'отримання данних', data['Symbol'][i])
-                self.df = yfinance.download(data['Symbol'][i], period=self.get_period, interval=self.get_interval)
+                self.df = cached_download(self.download_cache, data['Symbol'][i], self.get_period, self.get_interval)
                 if not len(self.df):
                     continue
                 try:
@@ -884,7 +917,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.proof_period_line = self.line_settings['Proof period']
         self.top_line_candles = self.line_settings['Resistance candles']
         self.bot_line_candles = self.line_settings['Support candles']
-        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
+        self.df = cached_download(self.download_cache, self.company_name, self.get_period, self.get_interval)
 
     def rmax(self):
         return self.relative_max_func(self.top_line_candles, self.price_choise_value_top)
