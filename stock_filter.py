@@ -40,7 +40,9 @@ from glb import CFG_FOLDER
 
 INTRADAY_7D = {"1m"}
 INTRADAY_60D = {"2m", "5m", "15m", "30m", "60m", "90m", "1h"}
-DEFAULT_UNIVERSE = ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "JPM", "BAC", "V", "MA"]
+DEFAULT_UNIVERSE = [
+    "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "NFLX", "AVGO", "COST", "ADBE", "PEP", "QCOM", "CSCO", "INTC", "CMCSA", "AMGN", "TXN", "INTU", "AMAT", "BKNG", "ISRG", "ADP", "SBUX", "GILD", "MDLZ", "MU", "LRCX", "ADI", "PANW", "SNPS", "KLAC", "CDNS", "MELI", "MRVL", "CRWD", "ABNB", "ASML", "ORLY", "PYPL", "REGN", "VRTX", "MAR", "MNST", "CTAS", "IDXX", "KDP", "CSX", "NXPI", "PCAR", "ROST", "ODFL", "AEP", "EXC", "EA", "XEL", "PAYX", "WBD", "AZN", "BKR", "FTNT", "BIIB", "CPRT", "DLTR", "FANG", "FAST", "GEHC", "HON", "JD", "KHC", "LULU", "MCHP", "MRNA", "ORCL", "PDD", "TEAM", "TTWO", "UAL", "WBA", "ZM", "ZS", "DOCU", "SHOP", "UBER", "LYFT", "SQ", "RBLX", "COIN", "JPM", "BAC", "WFC", "C", "GS", "MS", "V", "MA", "AXP", "BLK", "SCHW", "USB", "PNC", "TFC", "BK", "STT", "AIG", "MET", "PRU", "ALL", "TRV", "CB", "PGR", "UNH", "JNJ", "PFE", "MRK", "ABBV", "LLY", "BMY", "TMO", "DHR", "ABT", "CVS", "CI", "HUM", "ISRG", "SYK", "BSX", "ZTS", "VRTX", "XOM", "CVX", "COP", "EOG", "SLB", "MPC", "PSX", "VLO", "OXY", "KMI", "WMB", "NEE", "DUK", "SO", "D", "AEP", "EXC", "XEL", "SRE", "PCG", "PEG", "ED", "AAL", "DAL", "LUV", "UAL", "RCL", "CCL", "NCLH", "DIS", "CMCSA", "T", "VZ", "TMUS", "KO", "PEP", "MCD", "SBUX", "NKE", "HD", "LOW", "COST", "WMT", "TGT", "AMZN", "EBAY", "ETSY", "MSTR", "RIOT", "MARA", "PLTR", "SNOW", "NET", "DDOG", "MDB", "OKTA", "CRM"
+]
 OPENAI_KEY_FILE = os.path.join(CFG_FOLDER, "openai_api_key.txt")
 
 
@@ -344,7 +346,6 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
 
         right = QWidget(); rl = QVBoxLayout(right)
         self.profile = QTextBrowser()
-        self.news = QTextBrowser()
         self.chat_history = QTextBrowser()
         self.chat_input = QLineEdit()
         self.chat_send = QPushButton("Ask AI")
@@ -352,7 +353,6 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         self.fs_btn = QPushButton("Open Financial Statements (Annual/Quarterly)")
         self.fs_btn.clicked.connect(self.open_financial_statements)
         rl.addWidget(QLabel("Profile")); rl.addWidget(self.profile, 2)
-        rl.addWidget(QLabel("News")); rl.addWidget(self.news, 2)
         rl.addWidget(QLabel("AI chat (company + reports + indicators)")); rl.addWidget(self.chat_history, 2)
         rl.addWidget(self.chat_input)
         rl.addWidget(self.chat_send)
@@ -379,7 +379,6 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         if not df.empty:
             self.render_chart(df)
         self.render_profile()
-        self.render_news()
 
     def render_chart(self, df):
         self.chart_widget.clear()
@@ -459,21 +458,6 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             info.get('longBusinessSummary', 'No profile data'),
         ]
         self.profile.setText("\n".join(map(str, lines)))
-
-    def render_news(self):
-        try:
-            news = yfinance.Ticker(self.ticker).news or []
-        except Exception:
-            news = []
-
-        if not news:
-            self.news.setText("No free news API data available now.")
-            return
-
-        blocks = []
-        for item in news[:15]:
-            blocks.append(f"• {item.get('title', 'Untitled')}\n  {item.get('publisher', 'Unknown')}\n  {item.get('link', '')}\n")
-        self.news.setText("\n".join(blocks))
 
     def _read_openai_key(self):
         env_key = os.environ.get("OPENAI_API_KEY", "").strip()
@@ -639,7 +623,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         layout = QVBoxLayout(self)
         ctl = QHBoxLayout()
 
-        self.db_combo = QComboBox(); self.db_combo.addItems(["Top 12", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
+        self.db_combo = QComboBox(); self.db_combo.addItems(["Top 200", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
         self.period_combo = QComboBox(); self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y"]); self.period_combo.setCurrentText("1y")
         self.interval_combo = QComboBox(); self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk"]); self.interval_combo.setCurrentText("1d")
 
@@ -695,6 +679,10 @@ class ScreenerWindow(QDialog, MarketDataMixin):
 
         self.table = QTableWidget(0, len(self.display_columns))
         self.table.setHorizontalHeaderLabels([f"{c} ⏷" for c in self.display_columns])
+        for i in range(self.table.columnCount()):
+            item = self.table.horizontalHeaderItem(i)
+            if item is not None:
+                item.setForeground(QColor("#000000"))
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemDoubleClicked.connect(self.open_from_item)
@@ -711,7 +699,9 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
             QPushButton:hover { background: #233247; }
             QComboBox, QTextBrowser, QTableWidget, QLineEdit { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
-            QHeaderView::section { background: #f3f4f6; color: #000000; border: 1px solid #a0aec0; padding: 4px; font-weight: 600; }
+            QTableWidget::item { color: #d7deea; background: #081321; }
+            QTableWidget::item:selected { color: #ffffff; background: #0f4f8a; }
+            QHeaderView::section { background: #f3f4f6; color: #000000; border: 1px solid #a0aec0; padding: 4px; font-weight: 700; }
             """
         )
 
@@ -953,7 +943,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             rl.addWidget(cb)
 
         self.profile_main = QTextBrowser(); self.profile_main.setMaximumHeight(220)
-        self.news_main = QTextBrowser(); self.news_main.setMaximumHeight(180)
         self.chat_history_main = QTextBrowser(); self.chat_history_main.setMaximumHeight(170)
         self.chat_input_main = QLineEdit(); self.chat_input_main.setPlaceholderText("Ask AI about this company...")
         self.chat_send_main = QPushButton("Ask AI")
@@ -961,8 +950,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         rl.addWidget(QLabel("Company profile"))
         rl.addWidget(self.profile_main)
-        rl.addWidget(QLabel("News"))
-        rl.addWidget(self.news_main)
         rl.addWidget(QLabel("AI chat"))
         rl.addWidget(self.chat_history_main)
         rl.addWidget(self.chat_input_main)
@@ -1036,7 +1023,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         self.current_df = df
         self.render_chart(df)
         self.update_main_profile()
-        self.update_main_news()
 
         signal, details = self.compute_signal(df)
         price = df["Close"].iloc[-1]
@@ -1120,19 +1106,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         self.chart_widget.ci.layout.setRowStretchFactor(0, 4)
 
-    def update_main_news(self):
-        try:
-            news = yfinance.Ticker(self.current_ticker).news or []
-        except Exception:
-            news = []
-        if not news:
-            self.news_main.setText("No free news data available now.")
-            return
-        out = []
-        for item in news[:8]:
-            out.append(f"• {item.get('title', 'Untitled')}\n  {item.get('publisher', 'Unknown')}\n  {item.get('link', '')}\n")
-        self.news_main.setText("\n".join(out))
-
     def _build_main_ai_context(self):
         df = self.current_df if self.current_df is not None else pd.DataFrame()
         info = self.fetch_ticker_info(self.current_ticker)
@@ -1154,7 +1127,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
                 "forwardPE": info.get("forwardPE"),
                 "recommendationKey": info.get("recommendationKey"),
             },
-            "news_preview": self.news_main.toPlainText()[:4000],
         }
         return context
 
@@ -1239,7 +1211,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             "Forex": "forex.csv",
             "My list": "company_list.csv",
         }
-        if source_name == "Top 12":
+        if source_name == "Top 200":
             return DEFAULT_UNIVERSE
         fname = mapping.get(source_name)
         if not fname:
@@ -1253,7 +1225,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             return DEFAULT_UNIVERSE
         if "Symbol" not in df.columns:
             return DEFAULT_UNIVERSE
-        return [str(x).strip().upper() for x in df["Symbol"].dropna().head(400)]
+        return [str(x).strip().upper() for x in df["Symbol"].dropna().head(3000)]
 
     def open_financial_statements(self):
         ticker = self.ticker_edit.text().strip().upper() or self.current_ticker
