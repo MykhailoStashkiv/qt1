@@ -26,6 +26,36 @@ def safe_read_csv(path, default_columns=None):
         return pd.DataFrame(columns=default_columns or [])
 
 
+
+
+def _period_to_days(period_text):
+    try:
+        value = int(''.join(ch for ch in period_text if ch.isdigit()) or '0')
+    except ValueError:
+        return 0
+    unit = ''.join(ch for ch in period_text if ch.isalpha()).lower()
+    if unit == 'd':
+        return value
+    if unit == 'mo':
+        return value * 30
+    if unit == 'y':
+        return value * 365
+    if unit == 'm':
+        return value * 30
+    return value
+
+
+def _normalize_period_interval(period, interval):
+    intraday_7d = {'1m'}
+    intraday_60d = {'2m', '5m', '15m', '30m', '60m', '90m', '1h'}
+    days = _period_to_days(period)
+
+    if interval in intraday_7d and days > 7:
+        return '7d', interval
+    if interval in intraday_60d and days > 60:
+        return '60d', interval
+    return period, interval
+
 def _normalize_ohlcv(df):
     if df is None or df.empty:
         return pd.DataFrame(columns=['Open', 'High', 'Low', 'Close', 'Volume'])
@@ -42,6 +72,7 @@ def _normalize_ohlcv(df):
 
 
 def cached_download(cache, symbol, period, interval, max_age_s=300):
+    period, interval = _normalize_period_interval(period, interval)
     key = (symbol, period, interval)
     now = time.time()
     cache_item = cache.get(key)
@@ -502,6 +533,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.if_you_use_function_func()
         self.fm_if_you_use_func()
         QTimer.singleShot(0, self.show_info)
+        QTimer.singleShot(250, self.open_home_chart)
 
     def apply_modern_ui(self):
         self.setStyleSheet("""
@@ -608,6 +640,17 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         except Exception:
             merged = pd.DataFrame([row])
         merged.tail(2000).to_csv(path, index=False)
+
+    def open_home_chart(self):
+        self.get_input_setting(force_refresh=True)
+        if self.df is not None and not self.df.empty:
+            try:
+                fplt.close()
+                self.show_graf()
+                fplt.show()
+                self.start_realtime_updates()
+            except Exception:
+                self.textBrowser_all_info.append('Unable to auto-open chart.')
 
     def show_info(self):
         self.get_input_setting()
@@ -1120,6 +1163,14 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.proof_period_line = self.line_settings['Proof period']
         self.top_line_candles = self.line_settings['Resistance candles']
         self.bot_line_candles = self.line_settings['Support candles']
+        normalized_period, normalized_interval = _normalize_period_interval(self.get_period, self.get_interval)
+        if normalized_period != self.get_period or normalized_interval != self.get_interval:
+            self.textBrowser_all_info.append(
+                f'Adjusted request window to {normalized_period}/{normalized_interval} (Yahoo limit).'
+            )
+            self.get_period = normalized_period
+            self.get_interval = normalized_interval
+
         cache_age = 0 if force_refresh else 300
         self.df = cached_download(self.download_cache, self.company_name, self.get_period, self.get_interval, max_age_s=cache_age)
 
@@ -1661,6 +1712,9 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         self.bot_line_y = []
 
         self.label_lines_ansver.setText('Neutral')
+        if self.top_line_start is None or self.bottom_line_start is None:
+            self.main_signal_lines = ['Neutral']
+            return self.main_signal_lines
         proof_period = self.line_settings['Proof period']
         near_line_value = self.line_settings['Range between']
 
@@ -1679,7 +1733,7 @@ class MyWindow(QMainWindow, Ui_MainWindow):
                 continue
             value = len(self.df['Close'])
             x_date_list.append((value + 1) - i)
-            y_price_list.append(self.df['Close'][-i])
+            y_price_list.append(self.df['Close'].iloc[-i])
 
         y_price_list.reverse()
         x_date_list.reverse()
@@ -2247,6 +2301,10 @@ class MyWindow(QMainWindow, Ui_MainWindow):
         load_prev_settings()
 
     def journal_trade(self):
+        if self.df is None or self.df.empty:
+            self.textBrowser_all_info.append('No data for journal entry.')
+            return
+
         com_name = 'Ticker name: ' + self.company_name + " "
         price_now = 'Price: ' + str(self.df['Close'].iloc[-1]) + " "
         today = 'Today: ' + str(date.today()) + " "
