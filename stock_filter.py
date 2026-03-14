@@ -49,16 +49,16 @@ class CandlestickItem(pg.GraphicsObject):
 
     def set_data(self, data):
         self._data = data
-        self._generate_picture()
+        self._build_picture()
         self.update()
 
-    def _generate_picture(self):
+    def _build_picture(self):
         self._picture = QPicture()
         painter = QPainter(self._picture)
-        width = 0.36
+        width = 0.35
         for x, o, h, l, c in self._data:
             color = QColor("#00d1b2") if c >= o else QColor("#ff4d5a")
-            painter.setPen(pg.mkPen(color, width=1.0))
+            painter.setPen(pg.mkPen(color, width=1))
             painter.drawLine(pg.QtCore.QPointF(x, l), pg.QtCore.QPointF(x, h))
             top = c if c >= o else o
             bottom = o if c >= o else c
@@ -73,10 +73,86 @@ class CandlestickItem(pg.GraphicsObject):
     def boundingRect(self):
         if not self._data:
             return pg.QtCore.QRectF()
-        xs = [d[0] for d in self._data]
-        lows = [d[3] for d in self._data]
-        highs = [d[2] for d in self._data]
+        xs = [row[0] for row in self._data]
+        lows = [row[3] for row in self._data]
+        highs = [row[2] for row in self._data]
         return pg.QtCore.QRectF(min(xs) - 1, min(lows), max(xs) - min(xs) + 2, max(highs) - min(lows))
+
+
+class FinancialStatementsWindow(QDialog):
+    def __init__(self, parent, ticker):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.ticker = ticker
+        self.setWindowTitle(f"{ticker} financial statements")
+        self.resize(1200, 700)
+
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+
+        self.freq_combo = QComboBox()
+        self.freq_combo.addItems(["Annual", "Quarterly"])
+        self.statement_combo = QComboBox()
+        self.statement_combo.addItems(["Income Statement", "Balance Sheet", "Cash Flow"])
+        self.load_btn = QPushButton("Load")
+        self.load_btn.clicked.connect(self.load_statement)
+        self.export_btn = QPushButton("Export CSV")
+        self.export_btn.clicked.connect(self.export_statement)
+
+        for w in [QLabel("Frequency"), self.freq_combo, QLabel("Statement"), self.statement_combo, self.load_btn, self.export_btn]:
+            top.addWidget(w)
+        top.addStretch(1)
+        layout.addLayout(top)
+
+        self.table = QTableWidget(0, 0)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        layout.addWidget(self.table)
+        self.current_df = pd.DataFrame()
+
+        self.load_statement()
+
+    def get_statement_df(self):
+        tk = yfinance.Ticker(self.ticker)
+        freq = self.freq_combo.currentText()
+        st = self.statement_combo.currentText()
+        if st == "Income Statement":
+            return tk.financials if freq == "Annual" else tk.quarterly_financials
+        if st == "Balance Sheet":
+            return tk.balance_sheet if freq == "Annual" else tk.quarterly_balance_sheet
+        return tk.cashflow if freq == "Annual" else tk.quarterly_cashflow
+
+    def load_statement(self):
+        try:
+            df = self.get_statement_df()
+        except Exception:
+            df = pd.DataFrame()
+
+        if df is None or df.empty:
+            self.current_df = pd.DataFrame({"info": ["No data available"]})
+        else:
+            self.current_df = df.copy()
+        self.render_table(self.current_df)
+
+    def render_table(self, df):
+        frame = df.reset_index().rename(columns={"index": "Metric"})
+        frame.columns = [str(c) for c in frame.columns]
+        self.table.setRowCount(len(frame))
+        self.table.setColumnCount(len(frame.columns))
+        self.table.setHorizontalHeaderLabels(list(frame.columns))
+        for r in range(len(frame)):
+            for c in range(len(frame.columns)):
+                self.table.setItem(r, c, QTableWidgetItem(str(frame.iat[r, c])))
+
+    def export_statement(self):
+        os.makedirs(CFG_FOLDER, exist_ok=True)
+        name = self.statement_combo.currentText().replace(" ", "_").lower()
+        freq = self.freq_combo.currentText().lower()
+        default_path = os.path.join(CFG_FOLDER, f"{self.ticker}_{name}_{freq}.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "Export statement", default_path, "CSV (*.csv)")
+        if not path:
+            return
+        self.current_df.to_csv(path)
+        QMessageBox.information(self, "Saved", f"Saved to:\n{path}")
 
 
 class MarketDataMixin:
@@ -90,25 +166,25 @@ class MarketDataMixin:
 
     @staticmethod
     def period_to_days(period: str) -> int:
-        n = int("".join(ch for ch in period if ch.isdigit()) or "0")
+        num = int("".join(ch for ch in period if ch.isdigit()) or "0")
         unit = "".join(ch for ch in period if ch.isalpha()).lower()
         if unit == "d":
-            return n
+            return num
         if unit == "wk":
-            return n * 7
+            return num * 7
         if unit == "mo":
-            return n * 30
+            return num * 30
         if unit == "y":
-            return n * 365
-        return n
+            return num * 365
+        return num
 
-    def fetch_market_data(self, ticker: str, period: str, interval: str, force_refresh=False):
+    def fetch_market_data(self, ticker, period, interval, force_refresh=False):
         period, interval = self.normalize_request(period, interval)
-        cache_key = (ticker, period, interval)
+        key = (ticker, period, interval)
         now = time.time()
         ttl = 0 if force_refresh else 180
-        if cache_key in self.cache and now - self.cache[cache_key][0] <= ttl:
-            return self.cache[cache_key][1].copy()
+        if key in self.cache and now - self.cache[key][0] <= ttl:
+            return self.cache[key][1].copy()
 
         try:
             df = yfinance.download(
@@ -128,50 +204,112 @@ class MarketDataMixin:
         for col in ["Open", "High", "Low", "Close", "Volume"]:
             if col not in df.columns:
                 df[col] = np.nan
-        self.cache[cache_key] = (now, df.copy())
+
+        self.cache[key] = (now, df.copy())
         return df
 
     @staticmethod
     def compute_macd(df):
         macd = df["Close"].ewm(span=12).mean() - df["Close"].ewm(span=26).mean()
-        signal = macd.ewm(span=9).mean()
-        return macd, signal, macd - signal
+        sig = macd.ewm(span=9).mean()
+        hist = macd - sig
+        return macd, sig, hist
 
     @staticmethod
     def compute_rsi(df, period=14):
-        delta = df["Close"].diff()
-        gain = delta.where(delta > 0, 0.0)
-        loss = -delta.where(delta < 0, 0.0)
+        d = df["Close"].diff()
+        gain = d.where(d > 0, 0.0)
+        loss = -d.where(d < 0, 0.0)
         avg_gain = gain.rolling(period).mean()
         avg_loss = loss.rolling(period).mean().replace(0, np.nan)
         rs = avg_gain / avg_loss
         return 100 - (100 / (1 + rs))
 
-    def compute_signal(self, df):
-        if df.empty:
+    def line_signal(self, df):
+        if len(df) < 90:
             return "NEUTRAL"
-        close = df["Close"].iloc[-1]
-        score = 0
 
+        hh = df["High"].tail(80).max()
+        ll = df["Low"].tail(80).min()
+        near = (hh - ll) * 0.015
+        prev_close = df["Close"].iloc[-2]
+        close = df["Close"].iloc[-1]
+        high = df["High"].iloc[-1]
+        low = df["Low"].iloc[-1]
+
+        # bounce support / resistance
+        if low <= ll + near and close > prev_close:
+            return "BOUNCE_SUPPORT_BUY"
+        if high >= hh - near and close < prev_close:
+            return "BOUNCE_RESIST_SELL"
+
+        # breakout
+        if close > hh + near:
+            return "BREAKOUT_BUY"
+        if close < ll - near:
+            return "BREAKDOWN_SELL"
+
+        # fake breakout
+        if high > hh + near and close < hh:
+            return "FAKE_BREAKOUT_SELL"
+        if low < ll - near and close > ll:
+            return "FAKE_BREAKDOWN_BUY"
+
+        return "NEUTRAL"
+
+    def indicator_votes(self, df):
+        if df.empty:
+            return {}
+        close = df["Close"].iloc[-1]
         ema20 = df["Close"].ewm(span=20).mean().iloc[-1]
         ema50 = df["Close"].ewm(span=50).mean().iloc[-1]
-        score += 1 if close > ema20 else -1
-        score += 1 if close > ema50 else -1
-
-        rsi = self.compute_rsi(df).iloc[-1] if len(df) > 20 else 50
-        if rsi < 30:
-            score += 1
-        elif rsi > 70:
-            score -= 1
-
+        sma20 = df["Close"].rolling(20).mean().iloc[-1] if len(df) >= 20 else np.nan
+        sma50 = df["Close"].rolling(50).mean().iloc[-1] if len(df) >= 50 else np.nan
+        rsi = self.compute_rsi(df).iloc[-1] if len(df) > 20 else np.nan
         macd, sig, _ = self.compute_macd(df)
-        score += 1 if macd.iloc[-1] > sig.iloc[-1] else -1
 
-        if score >= 2:
-            return "BUY"
-        if score <= -2:
-            return "SELL"
-        return "NEUTRAL"
+        votes = {
+            "EMA20": "BUY" if close > ema20 else "SELL",
+            "EMA50": "BUY" if close > ema50 else "SELL",
+            "SMA20": "BUY" if not np.isnan(sma20) and close > sma20 else "SELL",
+            "SMA50": "BUY" if not np.isnan(sma50) and close > sma50 else "SELL",
+            "RSI": "BUY" if not np.isnan(rsi) and rsi < 35 else "SELL" if not np.isnan(rsi) and rsi > 65 else "NEUTRAL",
+            "MACD": "BUY" if macd.iloc[-1] > sig.iloc[-1] else "SELL",
+        }
+        votes["LINE"] = self.line_signal(df)
+        return votes
+
+    def compute_signal(self, df):
+        votes = self.indicator_votes(df)
+        if not votes:
+            return "NEUTRAL", ""
+
+        score = 0
+        for value in votes.values():
+            if "BUY" in value:
+                score += 1
+            elif "SELL" in value:
+                score -= 1
+
+        main = "BUY" if score >= 2 else "SELL" if score <= -2 else "NEUTRAL"
+        details = " | ".join([f"{k}:{v}" for k, v in votes.items()])
+        return main, details
+
+    def compute_entry_points(self, df):
+        if len(df) < 100:
+            return [], []
+
+        buy_points = []
+        sell_points = []
+        for i in range(60, len(df)):
+            chunk = df.iloc[: i + 1]
+            signal, _ = self.compute_signal(chunk)
+            price = chunk["Close"].iloc[-1]
+            if signal == "BUY":
+                buy_points.append((i, price))
+            elif signal == "SELL":
+                sell_points.append((i, price))
+        return buy_points, sell_points
 
 
 class StockDetailsWindow(QMainWindow, MarketDataMixin):
@@ -181,41 +319,33 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         self.ticker = ticker
         self.period = period
         self.interval = interval
-        self.setWindowTitle(f"{ticker} | Company profile")
-        self.resize(1400, 900)
+        self.setWindowTitle(f"{ticker} | Chart + Company profile")
+        self.resize(1500, 920)
 
-        root = QWidget()
-        self.setCentralWidget(root)
+        root = QWidget(); self.setCentralWidget(root)
         layout = QHBoxLayout(root)
         split = QSplitter(Qt.Horizontal)
         layout.addWidget(split)
 
-        left = QWidget()
-        ll = QVBoxLayout(left)
-        self.chart = pg.GraphicsLayoutWidget()
-        self.chart.setBackground("#0b111c")
-        ll.addWidget(self.chart)
+        left = QWidget(); ll = QVBoxLayout(left)
+        self.chart_widget = pg.GraphicsLayoutWidget(); self.chart_widget.setBackground("#0b111c")
+        ll.addWidget(self.chart_widget)
 
-        right = QWidget()
-        rl = QVBoxLayout(right)
+        right = QWidget(); rl = QVBoxLayout(right)
         self.profile = QTextBrowser()
         self.news = QTextBrowser()
-        self.export_btn = QPushButton("Export Income/Balance/CashFlow")
-        self.export_btn.clicked.connect(self.export_financials)
-        rl.addWidget(QLabel("Company profile"))
-        rl.addWidget(self.profile, 2)
-        rl.addWidget(QLabel("News"))
-        rl.addWidget(self.news, 2)
-        rl.addWidget(self.export_btn)
+        self.fs_btn = QPushButton("Open Financial Statements (Annual/Quarterly)")
+        self.fs_btn.clicked.connect(self.open_financial_statements)
+        rl.addWidget(QLabel("Profile")); rl.addWidget(self.profile, 2)
+        rl.addWidget(QLabel("News")); rl.addWidget(self.news, 2)
+        rl.addWidget(self.fs_btn)
 
-        split.addWidget(left)
-        split.addWidget(right)
-        split.setSizes([980, 420])
+        split.addWidget(left); split.addWidget(right); split.setSizes([1050, 430])
 
-        self._apply_theme()
-        self.load_all()
+        self._theme()
+        self.load_data()
 
-    def _apply_theme(self):
+    def _theme(self):
         self.setStyleSheet(
             """
             QMainWindow, QWidget { background: #0b0f14; color: #d7deea; font-size: 11pt; }
@@ -226,7 +356,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             """
         )
 
-    def load_all(self):
+    def load_data(self):
         df = self.fetch_market_data(self.ticker, self.period, self.interval, force_refresh=True)
         if not df.empty:
             self.render_chart(df)
@@ -234,60 +364,53 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         self.render_news()
 
     def render_chart(self, df):
-        self.chart.clear()
+        self.chart_widget.clear()
         df = df.tail(300).copy().reset_index(drop=True)
         x = np.arange(len(df))
 
-        ax_price = self.chart.addPlot(row=0, col=0)
-        ax_price.showGrid(x=True, y=True, alpha=0.2)
-        ohlc = [(i, float(r.Open), float(r.High), float(r.Low), float(r.Close)) for i, r in df.iterrows()]
+        ax_price = self.chart_widget.addPlot(row=0, col=0); ax_price.showGrid(x=True, y=True, alpha=0.2)
         candles = CandlestickItem()
-        candles.set_data(ohlc)
+        candles.set_data([(i, float(r.Open), float(r.High), float(r.Low), float(r.Close)) for i, r in df.iterrows()])
         ax_price.addItem(candles)
 
-        close = df["Close"]
-        high = df["High"]
-        low = df["Low"]
-        vol = df["Volume"].fillna(0)
+        close, high, low, vol = df["Close"], df["High"], df["Low"], df["Volume"].fillna(0)
+        ax_price.plot(x, close.ewm(span=20).mean(), pen=pg.mkPen("#f6a500", width=1.2))
+        ax_price.plot(x, close.ewm(span=50).mean(), pen=pg.mkPen("#4ac6ff", width=1.2))
 
-        ax_price.plot(x, close.ewm(span=20).mean(), pen=pg.mkPen("#f6a500", width=1.2), name="EMA20")
-        ax_price.plot(x, close.ewm(span=50).mean(), pen=pg.mkPen("#4ac6ff", width=1.2), name="EMA50")
-
-        # Trend lines / price corridors / ranges
-        top = high.tail(80).max()
-        bottom = low.tail(80).min()
-        mid = (top + bottom) / 2
+        # trendline/corridor/range
+        top = high.tail(80).max(); bottom = low.tail(80).min(); mid = (top + bottom) / 2
         ax_price.addLine(y=top, pen=pg.mkPen("#ff4d5a", width=1.1, style=Qt.DashLine))
         ax_price.addLine(y=bottom, pen=pg.mkPen("#00d1b2", width=1.1, style=Qt.DashLine))
         ax_price.addLine(y=mid, pen=pg.mkPen("#9ea9b7", width=1.0, style=Qt.DotLine))
-
-        # Linear trend (simple regression)
         slope, intercept = np.polyfit(x[-80:], close.tail(80), 1)
-        trend_y = slope * x + intercept
-        ax_price.plot(x, trend_y, pen=pg.mkPen("#c48bff", width=1.0), name="Trend")
+        ax_price.plot(x, slope * x + intercept, pen=pg.mkPen("#c48bff", width=1.0))
 
-        ax_vol = self.chart.addPlot(row=1, col=0)
-        ax_vol.showGrid(x=True, y=True, alpha=0.15)
+        # entry points from selected indicators/signals
+        buy_pts, sell_pts = self.compute_entry_points(df)
+        if buy_pts:
+            ax_price.addItem(pg.ScatterPlotItem([p[0] for p in buy_pts], [p[1] for p in buy_pts], symbol="t1", size=9, brush="#00d1b2"))
+        if sell_pts:
+            ax_price.addItem(pg.ScatterPlotItem([p[0] for p in sell_pts], [p[1] for p in sell_pts], symbol="t", size=9, brush="#ff4d5a"))
+
+        ax_vol = self.chart_widget.addPlot(row=1, col=0); ax_vol.showGrid(x=True, y=True, alpha=0.15)
         vol_colors = ["#00d1b2" if c >= o else "#ff4d5a" for c, o in zip(df["Close"], df["Open"])]
         for i, v in enumerate(vol):
             ax_vol.addItem(pg.BarGraphItem(x=[i], height=[float(v)], width=0.7, brush=vol_colors[i]))
 
-        macd, macd_sig, hist = self.compute_macd(df)
-        ax_macd = self.chart.addPlot(row=2, col=0)
-        ax_macd.showGrid(x=True, y=True, alpha=0.15)
+        macd, sig, hist = self.compute_macd(df)
+        ax_macd = self.chart_widget.addPlot(row=2, col=0); ax_macd.showGrid(x=True, y=True, alpha=0.15)
         ax_macd.plot(x, macd, pen=pg.mkPen("#00b8ff", width=1.1))
-        ax_macd.plot(x, macd_sig, pen=pg.mkPen("#ff8a00", width=1.1))
+        ax_macd.plot(x, sig, pen=pg.mkPen("#ff8a00", width=1.1))
         for i, h in enumerate(hist):
             ax_macd.addItem(pg.BarGraphItem(x=[i], height=[float(h)], width=0.6, brush="#00d1b2" if h >= 0 else "#ff4d5a"))
 
         rsi = self.compute_rsi(df)
-        ax_rsi = self.chart.addPlot(row=3, col=0)
-        ax_rsi.showGrid(x=True, y=True, alpha=0.15)
+        ax_rsi = self.chart_widget.addPlot(row=3, col=0); ax_rsi.showGrid(x=True, y=True, alpha=0.15)
         ax_rsi.plot(x, rsi, pen=pg.mkPen("#9f7fff", width=1.1))
         ax_rsi.addLine(y=70, pen=pg.mkPen("#ff4d5a", style=Qt.DashLine))
         ax_rsi.addLine(y=30, pen=pg.mkPen("#00d1b2", style=Qt.DashLine))
 
-        self.chart.ci.layout.setRowStretchFactor(0, 4)
+        self.chart_widget.ci.layout.setRowStretchFactor(0, 4)
 
     def render_profile(self):
         try:
@@ -301,13 +424,18 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             f"Industry: {info.get('industry', 'n/a')}",
             f"Country: {info.get('country', 'n/a')}",
             f"Website: {info.get('website', 'n/a')}",
-            f"Market Cap: {info.get('marketCap', 'n/a')}",
-            f"PE: {info.get('trailingPE', 'n/a')}",
-            f"Forward PE: {info.get('forwardPE', 'n/a')}",
-            f"Dividend Yield: {info.get('dividendYield', 'n/a')}",
-            f"Institutional Ownership: {info.get('heldPercentInstitutions', 'n/a')}",
+            f"MarketCap: {info.get('marketCap', 'n/a')}",
+            f"EnterpriseValue: {info.get('enterpriseValue', 'n/a')}",
+            f"PE / FwdPE: {info.get('trailingPE', 'n/a')} / {info.get('forwardPE', 'n/a')}",
+            f"PB / PS: {info.get('priceToBook', 'n/a')} / {info.get('priceToSalesTrailing12Months', 'n/a')}",
+            f"ROE / ROA: {info.get('returnOnEquity', 'n/a')} / {info.get('returnOnAssets', 'n/a')}",
+            f"Debt/Equity: {info.get('debtToEquity', 'n/a')}",
+            f"Current ratio: {info.get('currentRatio', 'n/a')}",
+            f"Quick ratio: {info.get('quickRatio', 'n/a')}",
+            f"Institutional ownership: {info.get('heldPercentInstitutions', 'n/a')}",
+            f"Recommendation: {info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')} analysts)",
             "",
-            "Business Summary:",
+            "Business summary:",
             info.get('longBusinessSummary', 'No profile data'),
         ]
         self.profile.setText("\n".join(map(str, lines)))
@@ -319,40 +447,17 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             news = []
 
         if not news:
-            self.news.setText("No free news data available right now.")
+            self.news.setText("No free news API data available now.")
             return
 
-        chunks = []
-        for item in news[:12]:
-            title = item.get("title", "Untitled")
-            pub = item.get("publisher", "Unknown")
-            link = item.get("link", "")
-            chunks.append(f"• {title}\n  {pub}\n  {link}\n")
-        self.news.setText("\n".join(chunks))
+        blocks = []
+        for item in news[:15]:
+            blocks.append(f"• {item.get('title', 'Untitled')}\n  {item.get('publisher', 'Unknown')}\n  {item.get('link', '')}\n")
+        self.news.setText("\n".join(blocks))
 
-    def export_financials(self):
-        out_dir = os.path.join(CFG_FOLDER, "financials")
-        os.makedirs(out_dir, exist_ok=True)
-
-        try:
-            tk = yfinance.Ticker(self.ticker)
-            files = {
-                "income_statement": tk.financials,
-                "balance_sheet": tk.balance_sheet,
-                "cash_flow": tk.cashflow,
-            }
-        except Exception as exc:
-            QMessageBox.warning(self, "Error", f"Could not load statements: {exc}")
-            return
-
-        for name, frame in files.items():
-            path = os.path.join(out_dir, f"{self.ticker}_{name}.csv")
-            if frame is None or frame.empty:
-                pd.DataFrame({"info": ["No data"]}).to_csv(path, index=False)
-            else:
-                frame.to_csv(path)
-
-        QMessageBox.information(self, "Done", f"Files saved to:\n{out_dir}")
+    def open_financial_statements(self):
+        wnd = FinancialStatementsWindow(self, self.ticker)
+        wnd.exec_()
 
 
 class ScreenerWindow(QDialog, MarketDataMixin):
@@ -361,42 +466,31 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.parent_window = parent
         self.cache = parent.cache
         self.setWindowTitle("Dynamic Screener")
-        self.resize(1380, 760)
+        self.resize(1500, 780)
 
         self.universe = []
         self.scan_index = 0
         self.scan_active = False
         self.scan_paused = False
         self.rows = []
-
         self.scan_timer = QTimer(self)
         self.scan_timer.timeout.connect(self.scan_next)
 
         self._build_ui()
-        self._apply_theme()
+        self._theme()
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
         ctl = QHBoxLayout()
 
-        self.db_combo = QComboBox()
-        self.db_combo.addItems(["Top 12", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
-        self.period_combo = QComboBox()
-        self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y"])
-        self.period_combo.setCurrentText("1y")
-        self.interval_combo = QComboBox()
-        self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk"])
-        self.interval_combo.setCurrentText("1d")
+        self.db_combo = QComboBox(); self.db_combo.addItems(["Top 12", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
+        self.period_combo = QComboBox(); self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y"]); self.period_combo.setCurrentText("1y")
+        self.interval_combo = QComboBox(); self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk"]); self.interval_combo.setCurrentText("1d")
 
-        self.start_btn = QPushButton("Start")
-        self.pause_btn = QPushButton("Pause")
-        self.stop_btn = QPushButton("Stop")
-        self.download_btn = QPushButton("Download scan file")
-
-        self.start_btn.clicked.connect(self.start_scan)
-        self.pause_btn.clicked.connect(self.pause_scan)
-        self.stop_btn.clicked.connect(self.stop_scan)
-        self.download_btn.clicked.connect(self.download_scan)
+        self.start_btn = QPushButton("Start"); self.start_btn.clicked.connect(self.start_scan)
+        self.pause_btn = QPushButton("Pause"); self.pause_btn.clicked.connect(self.pause_scan)
+        self.stop_btn = QPushButton("Stop"); self.stop_btn.clicked.connect(self.stop_scan)
+        self.download_btn = QPushButton("Download scan file"); self.download_btn.clicked.connect(self.download_scan)
 
         for w in [QLabel("Universe"), self.db_combo, QLabel("Period"), self.period_combo, QLabel("Interval"), self.interval_combo,
                   self.start_btn, self.pause_btn, self.stop_btn, self.download_btn]:
@@ -404,21 +498,21 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         ctl.addStretch(1)
         layout.addLayout(ctl)
 
-        self.table = QTableWidget(0, 15)
+        self.table = QTableWidget(0, 22)
         self.table.setHorizontalHeaderLabels([
-            "Ticker", "Price", "Signal", "RSI", "MACDΔ", "Trend", "MarketCap", "PE", "ForwardPE", "PB",
-            "InstOwn", "TargetMean", "Recommendation", "Analysts", "Open",
+            "Ticker", "Price", "Signal", "AllSignals", "RSI", "MACDΔ", "Trend", "LineSignal",
+            "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS", "ROE", "ROA",
+            "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation", "Open"
         ])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemDoubleClicked.connect(self.open_from_item)
         layout.addWidget(self.table)
 
-        self.log = QTextBrowser()
-        self.log.setMaximumHeight(140)
+        self.log = QTextBrowser(); self.log.setMaximumHeight(140)
         layout.addWidget(self.log)
 
-    def _apply_theme(self):
+    def _theme(self):
         self.setStyleSheet(
             """
             QDialog, QWidget { background: #0b0f14; color: #d7deea; font-size: 10.5pt; }
@@ -437,7 +531,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             self.table.setRowCount(0)
             self.scan_active = True
             self.scan_paused = False
-            self.log.append(f"Scan started: {len(self.universe)} symbols")
+            self.log.append(f"Scan started for {len(self.universe)} symbols")
         elif self.scan_paused:
             self.scan_paused = False
             self.log.append("Scan resumed")
@@ -475,42 +569,47 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             self.log.append(f"{ticker}: no data")
             return
 
-        signal = self.compute_signal(df)
+        main_signal, all_signals = self.compute_signal(df)
+        votes = self.indicator_votes(df)
+        line_sig = votes.get("LINE", "NEUTRAL")
         rsi = self.compute_rsi(df).iloc[-1] if len(df) > 20 else np.nan
         macd, macd_sig, _ = self.compute_macd(df)
         trend = "Up" if df["Close"].iloc[-1] > df["Close"].ewm(span=50).mean().iloc[-1] else "Down"
 
         info = self.parent_window.fetch_ticker_info(ticker)
-        rec = info.get("recommendationKey", "n/a")
-        analysts = info.get("numberOfAnalystOpinions", "n/a")
-
-        row_data = {
+        row = {
             "Ticker": ticker,
             "Price": float(df["Close"].iloc[-1]),
-            "Signal": signal,
+            "Signal": main_signal,
+            "AllSignals": all_signals,
             "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
             "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
             "Trend": trend,
+            "LineSignal": line_sig,
             "MarketCap": info.get("marketCap", "n/a"),
+            "EnterpriseValue": info.get("enterpriseValue", "n/a"),
             "PE": info.get("trailingPE", "n/a"),
             "ForwardPE": info.get("forwardPE", "n/a"),
             "PB": info.get("priceToBook", "n/a"),
-            "InstOwn": info.get("heldPercentInstitutions", "n/a"),
+            "PS": info.get("priceToSalesTrailing12Months", "n/a"),
+            "ROE": info.get("returnOnEquity", "n/a"),
+            "ROA": info.get("returnOnAssets", "n/a"),
+            "Debt/Equity": info.get("debtToEquity", "n/a"),
+            "CurrentRatio": info.get("currentRatio", "n/a"),
+            "QuickRatio": info.get("quickRatio", "n/a"),
             "TargetMean": info.get("targetMeanPrice", "n/a"),
-            "Recommendation": rec,
-            "Analysts": analysts,
+            "Recommendation": f"{info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')})",
         }
-        self.rows.append(row_data)
-        self.add_row(row_data)
-        self.log.append(f"{ticker}: {signal}")
+        self.rows.append(row)
+        self.add_row(row)
+        self.log.append(f"{ticker}: {main_signal}")
 
     def add_row(self, data):
         row = self.table.rowCount()
         self.table.insertRow(row)
-
         keys = [
-            "Ticker", "Price", "Signal", "RSI", "MACDΔ", "Trend", "MarketCap", "PE", "ForwardPE", "PB",
-            "InstOwn", "TargetMean", "Recommendation", "Analysts",
+            "Ticker", "Price", "Signal", "AllSignals", "RSI", "MACDΔ", "Trend", "LineSignal", "MarketCap", "EnterpriseValue",
+            "PE", "ForwardPE", "PB", "PS", "ROE", "ROA", "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation"
         ]
         for col, key in enumerate(keys):
             value = data.get(key, "n/a")
@@ -522,7 +621,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
 
         btn = QPushButton("Open")
         btn.clicked.connect(lambda _, t=data["Ticker"]: self.parent_window.open_stock_window(t))
-        self.table.setCellWidget(row, 14, btn)
+        self.table.setCellWidget(row, 21, btn)
 
     def open_from_item(self, item):
         ticker_item = self.table.item(item.row(), 0)
@@ -534,7 +633,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             QMessageBox.information(self, "No data", "Run scan first.")
             return
         default_path = os.path.join(CFG_FOLDER, f"screener_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv")
-        path, _ = QFileDialog.getSaveFileName(self, "Save screener", default_path, "CSV (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(self, "Save scan", default_path, "CSV (*.csv)")
         if not path:
             return
         pd.DataFrame(self.rows).to_csv(path, index=False)
@@ -545,16 +644,16 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Bloomberg-style Market Terminal")
-        self.resize(1700, 940)
+        self.resize(1700, 960)
         self.config = Config()
 
         self.cache = {}
         self.info_cache = {}
+        self.child_windows = []
         self.current_df = pd.DataFrame()
         self.current_ticker = "SPY"
         self.current_period = "1y"
         self.current_interval = "1d"
-        self.details_windows = []
 
         self.realtime_timer = QTimer(self)
         self.realtime_timer.timeout.connect(lambda: self.refresh_data(force_refresh=True))
@@ -571,39 +670,30 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         }
 
         self._build_ui()
-        self._apply_theme()
+        self._theme()
         QTimer.singleShot(0, lambda: self.refresh_data(force_refresh=True))
 
     def _build_ui(self):
-        root = QWidget()
-        self.setCentralWidget(root)
+        root = QWidget(); self.setCentralWidget(root)
         layout = QHBoxLayout(root)
+        split = QSplitter(Qt.Horizontal)
+        layout.addWidget(split)
 
-        splitter = QSplitter(Qt.Horizontal)
-        layout.addWidget(splitter)
-
-        left = QWidget()
-        ll = QVBoxLayout(left)
+        left = QWidget(); ll = QVBoxLayout(left)
         self.header = QLabel("Terminal")
         ll.addWidget(self.header)
 
-        self.chart_widget = pg.GraphicsLayoutWidget()
-        self.chart_widget.setBackground("#0b111c")
+        self.chart_widget = pg.GraphicsLayoutWidget(); self.chart_widget.setBackground("#0b111c")
         ll.addWidget(self.chart_widget, 8)
 
-        self.log = QTextBrowser()
-        self.log.setMaximumHeight(170)
+        self.log = QTextBrowser(); self.log.setMaximumHeight(150)
         ll.addWidget(self.log, 2)
 
-        right = QWidget()
-        rl = QVBoxLayout(right)
-
+        right = QWidget(); rl = QVBoxLayout(right)
         form = QFormLayout()
         self.ticker_edit = QLineEdit(self.current_ticker)
-        self.period_combo = QComboBox(); self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y", "5y"])
-        self.period_combo.setCurrentText(self.current_period)
-        self.interval_combo = QComboBox(); self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"])
-        self.interval_combo.setCurrentText(self.current_interval)
+        self.period_combo = QComboBox(); self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y", "5y"]); self.period_combo.setCurrentText(self.current_period)
+        self.interval_combo = QComboBox(); self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"]); self.interval_combo.setCurrentText(self.current_interval)
         form.addRow("Ticker", self.ticker_edit)
         form.addRow("Period", self.period_combo)
         form.addRow("Interval", self.interval_combo)
@@ -612,34 +702,31 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         rl.addWidget(QLabel("Indicators"))
         self.indicator_boxes = {}
         for key in self.indicator_state:
-            cb = QCheckBox(key)
-            cb.setChecked(self.indicator_state[key])
-            cb.stateChanged.connect(self.on_indicator_change)
+            cb = QCheckBox(key); cb.setChecked(self.indicator_state[key]); cb.stateChanged.connect(self.on_indicator_change)
             self.indicator_boxes[key] = cb
             rl.addWidget(cb)
 
-        self.refresh_btn = QPushButton("Refresh")
-        self.refresh_btn.clicked.connect(lambda: self.refresh_data(force_refresh=True))
-        self.start_rt_btn = QPushButton("Start realtime")
-        self.start_rt_btn.clicked.connect(lambda: self.realtime_timer.start(30000))
-        self.stop_rt_btn = QPushButton("Stop realtime")
-        self.stop_rt_btn.clicked.connect(self.realtime_timer.stop)
-        self.screener_btn = QPushButton("Open dynamic screener")
-        self.screener_btn.clicked.connect(self.open_screener)
-        self.profile_btn = QPushButton("Open stock details")
-        self.profile_btn.clicked.connect(lambda: self.open_stock_window(self.ticker_edit.text().strip().upper() or "SPY"))
-        self.export_btn = QPushButton("Export Income/Balance/CashFlow")
-        self.export_btn.clicked.connect(self.export_financials)
+        self.profile_main = QTextBrowser(); self.profile_main.setMaximumHeight(220)
+        rl.addWidget(QLabel("Company profile"))
+        rl.addWidget(self.profile_main)
 
-        for btn in [self.refresh_btn, self.start_rt_btn, self.stop_rt_btn, self.screener_btn, self.profile_btn, self.export_btn]:
+        buttons = [
+            ("Refresh", lambda: self.refresh_data(force_refresh=True)),
+            ("Start realtime", lambda: self.realtime_timer.start(30000)),
+            ("Stop realtime", self.realtime_timer.stop),
+            ("Open dynamic screener", self.open_screener),
+            ("Open stock details", lambda: self.open_stock_window(self.ticker_edit.text().strip().upper() or "SPY")),
+            ("Open financial statements", self.open_financial_statements),
+        ]
+        for title, callback in buttons:
+            btn = QPushButton(title)
+            btn.clicked.connect(callback)
             rl.addWidget(btn)
         rl.addStretch(1)
 
-        splitter.addWidget(left)
-        splitter.addWidget(right)
-        splitter.setSizes([1280, 380])
+        split.addWidget(left); split.addWidget(right); split.setSizes([1280, 390])
 
-    def _apply_theme(self):
+    def _theme(self):
         self.setStyleSheet(
             """
             QMainWindow, QWidget { background: #0b0f14; color: #d7deea; font-size: 11pt; }
@@ -647,9 +734,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             QLineEdit, QComboBox, QTextBrowser {
                 background: #111823; border: 1px solid #263445; border-radius: 4px; padding: 6px; color: #e5edf7;
             }
-            QPushButton {
-                background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 7px; color: #f0f4fb;
-            }
+            QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 7px; color: #f0f4fb; }
             QPushButton:hover { background: #233247; }
             QCheckBox { color: #d7deea; }
             QSplitter::handle { background: #1a2433; }
@@ -667,6 +752,20 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         self.info_cache[ticker] = (now, info)
         return info
 
+    def update_main_profile(self):
+        info = self.fetch_ticker_info(self.current_ticker)
+        txt = [
+            f"Name: {info.get('longName', self.current_ticker)}",
+            f"Sector: {info.get('sector', 'n/a')} | Industry: {info.get('industry', 'n/a')}",
+            f"MarketCap: {info.get('marketCap', 'n/a')} | EV: {info.get('enterpriseValue', 'n/a')}",
+            f"PE/FwdPE: {info.get('trailingPE', 'n/a')} / {info.get('forwardPE', 'n/a')}",
+            f"PB/PS: {info.get('priceToBook', 'n/a')} / {info.get('priceToSalesTrailing12Months', 'n/a')}",
+            f"ROE/ROA: {info.get('returnOnEquity', 'n/a')} / {info.get('returnOnAssets', 'n/a')}",
+            f"Debt/Equity: {info.get('debtToEquity', 'n/a')} | Current/Quick: {info.get('currentRatio', 'n/a')} / {info.get('quickRatio', 'n/a')}",
+            f"Recommendation: {info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')} analysts)",
+        ]
+        self.profile_main.setText("\n".join(map(str, txt)))
+
     def refresh_data(self, force_refresh=False):
         self.current_ticker = self.ticker_edit.text().strip().upper() or "SPY"
         self.current_period = self.period_combo.currentText()
@@ -679,12 +778,14 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         self.current_df = df
         self.render_chart(df)
+        self.update_main_profile()
 
-        signal = self.compute_signal(df)
+        signal, details = self.compute_signal(df)
         price = df["Close"].iloc[-1]
         now_txt = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
         self.header.setText(f"{self.current_ticker} | {price:.2f} | Signal: {signal} | {now_txt}")
         self.log.append(f"[{now_txt}] {self.current_ticker} {signal} close={price:.2f}")
+        self.log.append(details)
         self.persist_market_snapshot(signal, price)
 
     def on_indicator_change(self):
@@ -698,19 +799,12 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         df = df.tail(300).copy().reset_index(drop=True)
         x = np.arange(len(df))
 
-        rows = 2 + int(self.indicator_state["MACD"]) + int(self.indicator_state["RSI"])
-        ax_price = self.chart_widget.addPlot(row=0, col=0)
-        ax_price.showGrid(x=True, y=True, alpha=0.2)
-
+        ax_price = self.chart_widget.addPlot(row=0, col=0); ax_price.showGrid(x=True, y=True, alpha=0.2)
         candles = CandlestickItem()
         candles.set_data([(i, float(r.Open), float(r.High), float(r.Low), float(r.Close)) for i, r in df.iterrows()])
         ax_price.addItem(candles)
 
-        close = df["Close"]
-        high = df["High"]
-        low = df["Low"]
-        vol = df["Volume"].fillna(0)
-
+        close, high, low, vol = df["Close"], df["High"], df["Low"], df["Volume"].fillna(0)
         if self.indicator_state["EMA20"]:
             ax_price.plot(x, close.ewm(span=20).mean(), pen=pg.mkPen("#f6a500", width=1.2))
         if self.indicator_state["EMA50"]:
@@ -720,17 +814,15 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         if self.indicator_state["SMA50"]:
             ax_price.plot(x, close.rolling(50).mean(), pen=pg.mkPen("#f28bd3", width=1.2))
         if self.indicator_state["BOLL"]:
-            mid = close.rolling(20).mean()
-            std = close.rolling(20).std()
+            mid = close.rolling(20).mean(); std = close.rolling(20).std()
             ax_price.plot(x, mid + 2 * std, pen=pg.mkPen("#9ea9b7", width=1.0))
             ax_price.plot(x, mid - 2 * std, pen=pg.mkPen("#9ea9b7", width=1.0))
         if self.indicator_state["VWAP"]:
-            v = vol.replace(0, np.nan)
-            typical = (high + low + close) / 3
+            v = vol.replace(0, np.nan); typical = (high + low + close) / 3
             vwap = (typical * v).cumsum() / v.cumsum()
             ax_price.plot(x, vwap, pen=pg.mkPen("#ff8855", width=1.2))
 
-        # analysis tools: trendline + range corridor
+        # line logic and signals
         top = high.tail(80).max(); bottom = low.tail(80).min(); mid = (top + bottom) / 2
         ax_price.addLine(y=top, pen=pg.mkPen("#ff4d5a", width=1.1, style=Qt.DashLine))
         ax_price.addLine(y=bottom, pen=pg.mkPen("#00d1b2", width=1.1, style=Qt.DashLine))
@@ -738,8 +830,13 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         slope, intercept = np.polyfit(x[-80:], close.tail(80), 1)
         ax_price.plot(x, slope * x + intercept, pen=pg.mkPen("#c48bff", width=1.0))
 
-        ax_vol = self.chart_widget.addPlot(row=1, col=0)
-        ax_vol.showGrid(x=True, y=True, alpha=0.15)
+        buy_pts, sell_pts = self.compute_entry_points(df)
+        if buy_pts:
+            ax_price.addItem(pg.ScatterPlotItem([p[0] for p in buy_pts], [p[1] for p in buy_pts], symbol="t1", size=9, brush="#00d1b2"))
+        if sell_pts:
+            ax_price.addItem(pg.ScatterPlotItem([p[0] for p in sell_pts], [p[1] for p in sell_pts], symbol="t", size=9, brush="#ff4d5a"))
+
+        ax_vol = self.chart_widget.addPlot(row=1, col=0); ax_vol.showGrid(x=True, y=True, alpha=0.15)
         vol_colors = ["#00d1b2" if c >= o else "#ff4d5a" for c, o in zip(df["Close"], df["Open"])]
         for i, v in enumerate(vol):
             ax_vol.addItem(pg.BarGraphItem(x=[i], height=[float(v)], width=0.7, brush=vol_colors[i]))
@@ -747,8 +844,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         row = 2
         if self.indicator_state["MACD"]:
             macd, sig, hist = self.compute_macd(df)
-            ax_macd = self.chart_widget.addPlot(row=row, col=0)
-            ax_macd.showGrid(x=True, y=True, alpha=0.15)
+            ax_macd = self.chart_widget.addPlot(row=row, col=0); ax_macd.showGrid(x=True, y=True, alpha=0.15)
             ax_macd.plot(x, macd, pen=pg.mkPen("#00b8ff", width=1.1))
             ax_macd.plot(x, sig, pen=pg.mkPen("#ff8a00", width=1.1))
             for i, h in enumerate(hist):
@@ -757,14 +853,12 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         if self.indicator_state["RSI"]:
             rsi = self.compute_rsi(df)
-            ax_rsi = self.chart_widget.addPlot(row=row, col=0)
-            ax_rsi.showGrid(x=True, y=True, alpha=0.15)
+            ax_rsi = self.chart_widget.addPlot(row=row, col=0); ax_rsi.showGrid(x=True, y=True, alpha=0.15)
             ax_rsi.plot(x, rsi, pen=pg.mkPen("#9f7fff", width=1.1))
             ax_rsi.addLine(y=70, pen=pg.mkPen("#ff4d5a", style=Qt.DashLine))
             ax_rsi.addLine(y=30, pen=pg.mkPen("#00d1b2", style=Qt.DashLine))
 
-        if rows > 1:
-            self.chart_widget.ci.layout.setRowStretchFactor(0, 4)
+        self.chart_widget.ci.layout.setRowStretchFactor(0, 4)
 
     def persist_market_snapshot(self, signal, price):
         os.makedirs(CFG_FOLDER, exist_ok=True)
@@ -778,11 +872,11 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             "signal": signal,
         }
         if os.path.exists(path):
-            df = pd.read_csv(path)
-            df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+            frame = pd.read_csv(path)
+            frame = pd.concat([frame, pd.DataFrame([row])], ignore_index=True)
         else:
-            df = pd.DataFrame([row])
-        df.tail(3000).to_csv(path, index=False)
+            frame = pd.DataFrame([row])
+        frame.tail(4000).to_csv(path, index=False)
 
     def load_universe(self, source_name):
         mapping = {
@@ -801,50 +895,33 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         path = os.path.join(CFG_FOLDER, fname)
         if not os.path.exists(path):
             return DEFAULT_UNIVERSE
-        df = pd.read_csv(path)
+        try:
+            df = pd.read_csv(path)
+        except Exception:
+            return DEFAULT_UNIVERSE
         if "Symbol" not in df.columns:
             return DEFAULT_UNIVERSE
         return [str(x).strip().upper() for x in df["Symbol"].dropna().head(400)]
 
-    def export_financials(self):
+    def open_financial_statements(self):
         ticker = self.ticker_edit.text().strip().upper() or self.current_ticker
-        out_dir = os.path.join(CFG_FOLDER, "financials")
-        os.makedirs(out_dir, exist_ok=True)
-
-        try:
-            tk = yfinance.Ticker(ticker)
-            files = {
-                "income_statement": tk.financials,
-                "balance_sheet": tk.balance_sheet,
-                "cash_flow": tk.cashflow,
-            }
-        except Exception as exc:
-            QMessageBox.warning(self, "Error", f"Could not load statements: {exc}")
-            return
-
-        for name, frame in files.items():
-            path = os.path.join(out_dir, f"{ticker}_{name}.csv")
-            if frame is None or frame.empty:
-                pd.DataFrame({"info": ["No data"]}).to_csv(path, index=False)
-            else:
-                frame.to_csv(path)
-
-        QMessageBox.information(self, "Done", f"Saved:\n{out_dir}")
+        wnd = FinancialStatementsWindow(self, ticker)
+        wnd.exec_()
 
     def open_stock_window(self, ticker):
         wnd = StockDetailsWindow(self, ticker, self.current_period, self.current_interval)
         wnd.show()
-        self.details_windows.append(wnd)
+        self.child_windows.append(wnd)
 
     def open_screener(self):
         wnd = ScreenerWindow(self)
         wnd.show()
-        self.details_windows.append(wnd)
+        self.child_windows.append(wnd)
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     pg.setConfigOptions(antialias=True, foreground="#d7deea", background="#0b111c")
-    win = BloombergTerminalWindow()
-    win.show()
+    window = BloombergTerminalWindow()
+    window.show()
     sys.exit(app.exec_())
