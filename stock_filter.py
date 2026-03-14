@@ -656,34 +656,45 @@ class ScreenerWindow(QDialog, MarketDataMixin):
 
         self.display_columns = [
             "Ticker", "Price", "Signal", "EMA20", "EMA50", "SMA20", "SMA50", "RSI_SIG", "MACD_SIG", "LINE_SIG",
-            "AllSignals", "RSI", "MACDΔ", "Trend", "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS",
+            "RSI", "MACDΔ", "Trend", "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS",
             "ROE", "ROA", "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation", "Open"
         ]
 
         filter_row = QHBoxLayout()
-        self.filter_ticker = QLineEdit(); self.filter_ticker.setPlaceholderText("Filter ticker...")
+        self.filter_ticker = QLineEdit(); self.filter_ticker.setPlaceholderText("Ticker...")
         self.filter_signal = QComboBox(); self.filter_signal.addItems(["All", "BUY", "SELL", "NEUTRAL"])
-        self.filter_trend = QComboBox(); self.filter_trend.addItems(["All", "Up", "Down"])
+        self.filter_ema20 = QComboBox(); self.filter_ema20.addItems(["All", "BUY", "SELL"])
+        self.filter_ema50 = QComboBox(); self.filter_ema50.addItems(["All", "BUY", "SELL"])
+        self.filter_sma20 = QComboBox(); self.filter_sma20.addItems(["All", "BUY", "SELL"])
+        self.filter_sma50 = QComboBox(); self.filter_sma50.addItems(["All", "BUY", "SELL"])
+        self.filter_rsi_sig = QComboBox(); self.filter_rsi_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_macd_sig = QComboBox(); self.filter_macd_sig.addItems(["All", "BUY", "SELL"])
         self.filter_line = QComboBox(); self.filter_line.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_trend = QComboBox(); self.filter_trend.addItems(["All", "Up", "Down"])
         self.filter_rec = QComboBox(); self.filter_rec.addItems(["All", "strong_buy", "buy", "hold", "sell", "strong_sell", "n/a"])
         self.clear_filter_btn = QPushButton("Clear filters")
 
-        self.filter_ticker.textChanged.connect(self.apply_filters)
-        self.filter_signal.currentTextChanged.connect(self.apply_filters)
-        self.filter_trend.currentTextChanged.connect(self.apply_filters)
-        self.filter_line.currentTextChanged.connect(self.apply_filters)
-        self.filter_rec.currentTextChanged.connect(self.apply_filters)
+        for w in [self.filter_ticker, self.filter_signal, self.filter_ema20, self.filter_ema50, self.filter_sma20,
+                  self.filter_sma50, self.filter_rsi_sig, self.filter_macd_sig, self.filter_line, self.filter_trend,
+                  self.filter_rec]:
+            if isinstance(w, QLineEdit):
+                w.textChanged.connect(self.apply_filters)
+            else:
+                w.currentTextChanged.connect(self.apply_filters)
         self.clear_filter_btn.clicked.connect(self.clear_filters)
 
-        for w in [QLabel("Filters"), self.filter_ticker, QLabel("Signal"), self.filter_signal,
-                  QLabel("Trend"), self.filter_trend, QLabel("Line"), self.filter_line,
+        for w in [QLabel("Filters"), QLabel("Ticker"), self.filter_ticker, QLabel("Signal"), self.filter_signal,
+                  QLabel("EMA20"), self.filter_ema20, QLabel("EMA50"), self.filter_ema50,
+                  QLabel("SMA20"), self.filter_sma20, QLabel("SMA50"), self.filter_sma50,
+                  QLabel("RSI"), self.filter_rsi_sig, QLabel("MACD"), self.filter_macd_sig,
+                  QLabel("Line"), self.filter_line, QLabel("Trend"), self.filter_trend,
                   QLabel("Rec"), self.filter_rec, self.clear_filter_btn]:
             filter_row.addWidget(w)
         filter_row.addStretch(1)
         layout.addLayout(filter_row)
 
         self.table = QTableWidget(0, len(self.display_columns))
-        self.table.setHorizontalHeaderLabels(self.display_columns)
+        self.table.setHorizontalHeaderLabels([f"{c} ⏷" for c in self.display_columns])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemDoubleClicked.connect(self.open_from_item)
@@ -700,7 +711,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
             QPushButton:hover { background: #233247; }
             QComboBox, QTextBrowser, QTableWidget, QLineEdit { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
-            QHeaderView::section { background: #1a2433; color: #f0f4fb; border: 1px solid #2f4057; padding: 4px; }
+            QHeaderView::section { background: #f3f4f6; color: #000000; border: 1px solid #a0aec0; padding: 4px; font-weight: 600; }
             """
         )
 
@@ -769,7 +780,6 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             "RSI_SIG": votes.get("RSI", "n/a"),
             "MACD_SIG": votes.get("MACD", "n/a"),
             "LINE_SIG": votes.get("LINE", "n/a"),
-            "AllSignals": all_signals,
             "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
             "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
             "Trend": trend,
@@ -797,25 +807,30 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         if ticker_q and ticker_q not in str(data.get("Ticker", "")).upper():
             return False
 
-        signal_q = self.filter_signal.currentText()
-        if signal_q != "All" and data.get("Signal") != signal_q:
-            return False
+        checks = [
+            ("Signal", self.filter_signal.currentText()),
+            ("EMA20", self.filter_ema20.currentText()),
+            ("EMA50", self.filter_ema50.currentText()),
+            ("SMA20", self.filter_sma20.currentText()),
+            ("SMA50", self.filter_sma50.currentText()),
+            ("RSI_SIG", self.filter_rsi_sig.currentText()),
+            ("MACD_SIG", self.filter_macd_sig.currentText()),
+        ]
+        for key, q in checks:
+            if q != "All" and str(data.get(key, "")) != q:
+                return False
 
         trend_q = self.filter_trend.currentText()
         if trend_q != "All" and data.get("Trend") != trend_q:
             return False
 
         line_q = self.filter_line.currentText()
-        if line_q != "All":
-            line_val = str(data.get("LINE_SIG", ""))
-            if line_q not in line_val:
-                return False
+        if line_q != "All" and line_q not in str(data.get("LINE_SIG", "")):
+            return False
 
         rec_q = self.filter_rec.currentText()
-        if rec_q != "All":
-            rec_val = str(data.get("Recommendation", "")).lower()
-            if rec_q.lower() not in rec_val:
-                return False
+        if rec_q != "All" and rec_q.lower() not in str(data.get("Recommendation", "")).lower():
+            return False
 
         return True
 
@@ -842,6 +857,12 @@ class ScreenerWindow(QDialog, MarketDataMixin):
     def clear_filters(self):
         self.filter_ticker.clear()
         self.filter_signal.setCurrentText("All")
+        self.filter_ema20.setCurrentText("All")
+        self.filter_ema50.setCurrentText("All")
+        self.filter_sma20.setCurrentText("All")
+        self.filter_sma50.setCurrentText("All")
+        self.filter_rsi_sig.setCurrentText("All")
+        self.filter_macd_sig.setCurrentText("All")
         self.filter_trend.setCurrentText("All")
         self.filter_line.setCurrentText("All")
         self.filter_rec.setCurrentText("All")
@@ -932,15 +953,26 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             rl.addWidget(cb)
 
         self.profile_main = QTextBrowser(); self.profile_main.setMaximumHeight(220)
+        self.news_main = QTextBrowser(); self.news_main.setMaximumHeight(180)
+        self.chat_history_main = QTextBrowser(); self.chat_history_main.setMaximumHeight(170)
+        self.chat_input_main = QLineEdit(); self.chat_input_main.setPlaceholderText("Ask AI about this company...")
+        self.chat_send_main = QPushButton("Ask AI")
+        self.chat_send_main.clicked.connect(self.ask_ai_main)
+
         rl.addWidget(QLabel("Company profile"))
         rl.addWidget(self.profile_main)
+        rl.addWidget(QLabel("News"))
+        rl.addWidget(self.news_main)
+        rl.addWidget(QLabel("AI chat"))
+        rl.addWidget(self.chat_history_main)
+        rl.addWidget(self.chat_input_main)
+        rl.addWidget(self.chat_send_main)
 
         buttons = [
             ("Refresh", lambda: self.refresh_data(force_refresh=True)),
             ("Start realtime", lambda: self.realtime_timer.start(30000)),
             ("Stop realtime", self.realtime_timer.stop),
             ("Open dynamic screener", self.open_screener),
-            ("Open stock details", lambda: self.open_stock_window(self.ticker_edit.text().strip().upper() or "SPY")),
             ("Open financial statements", self.open_financial_statements),
         ]
         for title, callback in buttons:
@@ -1004,6 +1036,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         self.current_df = df
         self.render_chart(df)
         self.update_main_profile()
+        self.update_main_news()
 
         signal, details = self.compute_signal(df)
         price = df["Close"].iloc[-1]
@@ -1086,6 +1119,98 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             ax_rsi.addLine(y=30, pen=pg.mkPen("#00d1b2", style=Qt.DashLine))
 
         self.chart_widget.ci.layout.setRowStretchFactor(0, 4)
+
+    def update_main_news(self):
+        try:
+            news = yfinance.Ticker(self.current_ticker).news or []
+        except Exception:
+            news = []
+        if not news:
+            self.news_main.setText("No free news data available now.")
+            return
+        out = []
+        for item in news[:8]:
+            out.append(f"• {item.get('title', 'Untitled')}\n  {item.get('publisher', 'Unknown')}\n  {item.get('link', '')}\n")
+        self.news_main.setText("\n".join(out))
+
+    def _build_main_ai_context(self):
+        df = self.current_df if self.current_df is not None else pd.DataFrame()
+        info = self.fetch_ticker_info(self.current_ticker)
+        votes = self.indicator_votes(df) if not df.empty else {}
+        context = {
+            "ticker": self.current_ticker,
+            "price_last": float(df["Close"].iloc[-1]) if not df.empty else None,
+            "indicator_votes": votes,
+            "line_signal": self.line_signal(df) if not df.empty else "NEUTRAL",
+            "line_coords": {
+                "top": float(df["High"].tail(80).max()) if not df.empty and len(df) >= 80 else None,
+                "bottom": float(df["Low"].tail(80).min()) if not df.empty and len(df) >= 80 else None,
+            },
+            "profile": {
+                "sector": info.get("sector"),
+                "industry": info.get("industry"),
+                "marketCap": info.get("marketCap"),
+                "trailingPE": info.get("trailingPE"),
+                "forwardPE": info.get("forwardPE"),
+                "recommendationKey": info.get("recommendationKey"),
+            },
+            "news_preview": self.news_main.toPlainText()[:4000],
+        }
+        return context
+
+    def ask_ai_main(self):
+        prompt = self.chat_input_main.text().strip()
+        if not prompt:
+            return
+
+        # reuse StockDetails-style key loader semantics
+        api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            ensure_openai_key_file()
+            try:
+                with open(OPENAI_KEY_FILE, "r", encoding="utf-8") as fh:
+                    for raw in fh:
+                        line = raw.strip()
+                        if not line or line.startswith("#"):
+                            continue
+                        if line.upper().startswith("OPENAI_API_KEY") and "=" in line:
+                            api_key = line.split("=", 1)[1].strip().strip('"').strip("'")
+                            break
+                        if line.startswith("sk-"):
+                            api_key = line
+                            break
+            except Exception:
+                api_key = ""
+
+        if not api_key or api_key in {"sk-", "sk-..."}:
+            self.chat_history_main.append(f"[System] Invalid API key. Put OPENAI_API_KEY=sk-... in {OPENAI_KEY_FILE}")
+            return
+
+        context = self._build_main_ai_context()
+        payload = {
+            "model": "gpt-4o-mini",
+            "messages": [
+                {"role": "system", "content": "You are a trading assistant. Use only data from app context. External web use only for checking news consistency."},
+                {"role": "user", "content": f"Context:\n{json.dumps(context, ensure_ascii=False, default=str)[:12000]}\n\nQuestion:\n{prompt}"},
+            ],
+            "temperature": 0.2,
+        }
+        req = request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+            method="POST",
+        )
+
+        self.chat_history_main.append(f"[You] {prompt}")
+        try:
+            with request.urlopen(req, timeout=45) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            ans = data.get("choices", [{}])[0].get("message", {}).get("content", "No answer")
+        except Exception as exc:
+            ans = f"Request failed: {exc}"
+        self.chat_history_main.append(f"[AI] {ans}")
+        self.chat_input_main.clear()
 
     def persist_market_snapshot(self, signal, price):
         os.makedirs(CFG_FOLDER, exist_ok=True)
