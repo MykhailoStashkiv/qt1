@@ -489,6 +489,18 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
                     return line
         return ""
 
+    def _json_safe(self, obj):
+        if isinstance(obj, dict):
+            safe = {}
+            for k, v in obj.items():
+                safe[str(k)] = self._json_safe(v)
+            return safe
+        if isinstance(obj, (list, tuple, set)):
+            return [self._json_safe(x) for x in obj]
+        if isinstance(obj, (np.generic,)):
+            return obj.item()
+        return obj
+
     def _build_ai_context(self):
         df = self.fetch_market_data(self.ticker, self.period, self.interval, force_refresh=False)
         info = {}
@@ -505,9 +517,12 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         # compact statements context
         try:
             tk = yfinance.Ticker(self.ticker)
-            fin = tk.financials.head(8).to_dict() if tk.financials is not None and not tk.financials.empty else {}
-            bal = tk.balance_sheet.head(8).to_dict() if tk.balance_sheet is not None and not tk.balance_sheet.empty else {}
-            cf = tk.cashflow.head(8).to_dict() if tk.cashflow is not None and not tk.cashflow.empty else {}
+            fin_raw = tk.financials.head(8).to_dict() if tk.financials is not None and not tk.financials.empty else {}
+            bal_raw = tk.balance_sheet.head(8).to_dict() if tk.balance_sheet is not None and not tk.balance_sheet.empty else {}
+            cf_raw = tk.cashflow.head(8).to_dict() if tk.cashflow is not None and not tk.cashflow.empty else {}
+            fin = self._json_safe(fin_raw)
+            bal = self._json_safe(bal_raw)
+            cf = self._json_safe(cf_raw)
         except Exception:
             fin, bal, cf = {}, {}, {}
 
@@ -529,7 +544,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             "balance_sheet": bal,
             "cash_flow": cf,
         }
-        return context
+        return self._json_safe(context)
 
     def ask_ai(self):
         user_prompt = self.chat_input.text().strip()
@@ -545,7 +560,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         payload = {
             "model": "gpt-4o-mini",
             "messages": [
-                {"role": "system", "content": "You are a trading assistant. Use provided company data only. Mention risks and uncertainty."},
+                {"role": "system", "content": "You are a trading assistant. Your answer MUST be based only on data provided by this app context. Do not use external market data. You may use web/news only to validate latest news headlines if present in context. Mention uncertainty and risks."},
                 {"role": "user", "content": f"Company context JSON:\n{json.dumps(context, ensure_ascii=False)[:12000]}\n\nQuestion:\n{user_prompt}"},
             ],
             "temperature": 0.2,
