@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -44,6 +45,8 @@ DEFAULT_UNIVERSE = [
     "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "NFLX", "AVGO", "COST", "ADBE", "PEP", "QCOM", "CSCO", "INTC", "CMCSA", "AMGN", "TXN", "INTU", "AMAT", "BKNG", "ISRG", "ADP", "SBUX", "GILD", "MDLZ", "MU", "LRCX", "ADI", "PANW", "SNPS", "KLAC", "CDNS", "MELI", "MRVL", "CRWD", "ABNB", "ASML", "ORLY", "PYPL", "REGN", "VRTX", "MAR", "MNST", "CTAS", "IDXX", "KDP", "CSX", "NXPI", "PCAR", "ROST", "ODFL", "AEP", "EXC", "EA", "XEL", "PAYX", "WBD", "AZN", "BKR", "FTNT", "BIIB", "CPRT", "DLTR", "FANG", "FAST", "GEHC", "HON", "JD", "KHC", "LULU", "MCHP", "MRNA", "ORCL", "PDD", "TEAM", "TTWO", "UAL", "WBA", "ZM", "ZS", "DOCU", "SHOP", "UBER", "LYFT", "SQ", "RBLX", "COIN", "JPM", "BAC", "WFC", "C", "GS", "MS", "V", "MA", "AXP", "BLK", "SCHW", "USB", "PNC", "TFC", "BK", "STT", "AIG", "MET", "PRU", "ALL", "TRV", "CB", "PGR", "UNH", "JNJ", "PFE", "MRK", "ABBV", "LLY", "BMY", "TMO", "DHR", "ABT", "CVS", "CI", "HUM", "ISRG", "SYK", "BSX", "ZTS", "VRTX", "XOM", "CVX", "COP", "EOG", "SLB", "MPC", "PSX", "VLO", "OXY", "KMI", "WMB", "NEE", "DUK", "SO", "D", "AEP", "EXC", "XEL", "SRE", "PCG", "PEG", "ED", "AAL", "DAL", "LUV", "UAL", "RCL", "CCL", "NCLH", "DIS", "CMCSA", "T", "VZ", "TMUS", "KO", "PEP", "MCD", "SBUX", "NKE", "HD", "LOW", "COST", "WMT", "TGT", "AMZN", "EBAY", "ETSY", "MSTR", "RIOT", "MARA", "PLTR", "SNOW", "NET", "DDOG", "MDB", "OKTA", "CRM"
 ]
 OPENAI_KEY_FILE = os.path.join(CFG_FOLDER, "openai_api_key.txt")
+BACKTEST_DB_FILE = os.path.join(CFG_FOLDER, "optimized_backtests.json")
+BACKTEST_RESULTS_DIR = os.path.join(CFG_FOLDER, "backtests")
 
 
 def ensure_openai_key_file():
@@ -222,9 +225,32 @@ class MarketDataMixin:
         return df
 
     @staticmethod
-    def compute_macd(df):
-        macd = df["Close"].ewm(span=12, adjust=False).mean() - df["Close"].ewm(span=26, adjust=False).mean()
-        sig = macd.ewm(span=9, adjust=False).mean()
+    def default_indicator_params():
+        return {
+            "ema_fast": 20,
+            "ema_slow": 50,
+            "sma_fast": 20,
+            "sma_slow": 50,
+            "rsi_period": 14,
+            "rsi_buy": 35,
+            "rsi_sell": 65,
+            "macd_fast": 12,
+            "macd_slow": 26,
+            "macd_signal": 9,
+        }
+
+    def merge_indicator_params(self, custom=None):
+        params = self.default_indicator_params()
+        if isinstance(custom, dict):
+            for key, value in custom.items():
+                if key in params:
+                    params[key] = value
+        return params
+
+    @staticmethod
+    def compute_macd(df, fast=12, slow=26, signal=9):
+        macd = df["Close"].ewm(span=fast, adjust=False).mean() - df["Close"].ewm(span=slow, adjust=False).mean()
+        sig = macd.ewm(span=signal, adjust=False).mean()
         hist = macd - sig
         return macd, sig, hist
 
@@ -236,7 +262,7 @@ class MarketDataMixin:
         avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
         avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean().replace(0, np.nan)
         rs = avg_gain / avg_loss
-        return 100 - (100 / (1 + rs))
+        return (100 - (100 / (1 + rs))).fillna(50)
 
     def line_signal(self, df):
         if len(df) < 90:
@@ -270,30 +296,31 @@ class MarketDataMixin:
 
         return "NEUTRAL"
 
-    def indicator_votes(self, df):
+    def indicator_votes(self, df, params=None):
         if df.empty:
             return {}
+        p = self.merge_indicator_params(params)
         close = df["Close"].iloc[-1]
-        ema20 = df["Close"].ewm(span=20).mean().iloc[-1]
-        ema50 = df["Close"].ewm(span=50).mean().iloc[-1]
-        sma20 = df["Close"].rolling(20).mean().iloc[-1] if len(df) >= 20 else np.nan
-        sma50 = df["Close"].rolling(50).mean().iloc[-1] if len(df) >= 50 else np.nan
-        rsi = self.compute_rsi(df).iloc[-1] if len(df) > 20 else np.nan
-        macd, sig, _ = self.compute_macd(df)
+        ema_fast = df["Close"].ewm(span=max(2, int(p["ema_fast"]))).mean().iloc[-1]
+        ema_slow = df["Close"].ewm(span=max(3, int(p["ema_slow"]))).mean().iloc[-1]
+        sma_fast = df["Close"].rolling(max(2, int(p["sma_fast"]))).mean().iloc[-1] if len(df) >= int(p["sma_fast"]) else np.nan
+        sma_slow = df["Close"].rolling(max(3, int(p["sma_slow"]))).mean().iloc[-1] if len(df) >= int(p["sma_slow"]) else np.nan
+        rsi = self.compute_rsi(df, period=max(2, int(p["rsi_period"]))).iloc[-1] if len(df) > 20 else np.nan
+        macd, sig, _ = self.compute_macd(df, fast=max(2, int(p["macd_fast"])), slow=max(3, int(p["macd_slow"])), signal=max(2, int(p["macd_signal"])))
 
         votes = {
-            "EMA20": "BUY" if close > ema20 else "SELL",
-            "EMA50": "BUY" if close > ema50 else "SELL",
-            "SMA20": "BUY" if not np.isnan(sma20) and close > sma20 else "SELL",
-            "SMA50": "BUY" if not np.isnan(sma50) and close > sma50 else "SELL",
-            "RSI": "BUY" if not np.isnan(rsi) and rsi < 35 else "SELL" if not np.isnan(rsi) and rsi > 65 else "NEUTRAL",
+            "EMA20": "BUY" if close > ema_fast else "SELL",
+            "EMA50": "BUY" if close > ema_slow else "SELL",
+            "SMA20": "BUY" if not np.isnan(sma_fast) and close > sma_fast else "SELL",
+            "SMA50": "BUY" if not np.isnan(sma_slow) and close > sma_slow else "SELL",
+            "RSI": "BUY" if not np.isnan(rsi) and rsi < float(p["rsi_buy"]) else "SELL" if not np.isnan(rsi) and rsi > float(p["rsi_sell"]) else "NEUTRAL",
             "MACD": "BUY" if macd.iloc[-1] > sig.iloc[-1] else "SELL",
         }
         votes["LINE"] = self.line_signal(df)
         return votes
 
-    def compute_signal(self, df):
-        votes = self.indicator_votes(df)
+    def compute_signal(self, df, params=None):
+        votes = self.indicator_votes(df, params=params)
         if not votes:
             return "NEUTRAL", ""
 
@@ -307,6 +334,158 @@ class MarketDataMixin:
         main = "BUY" if score >= 2 else "SELL" if score <= -2 else "NEUTRAL"
         details = " | ".join([f"{k}:{v}" for k, v in votes.items()])
         return main, details
+
+    @staticmethod
+    def _annualization_factor(interval):
+        mapping = {"1m": 252 * 390, "5m": 252 * 78, "15m": 252 * 26, "30m": 252 * 13, "1h": 252 * 6.5, "1d": 252, "1wk": 52, "1mo": 12}
+        return mapping.get(interval, 252)
+
+    def evaluate_strategy(self, df, signal_series, interval="1d"):
+        if df.empty or len(df) < 30:
+            return {"Return%": np.nan, "Sharpe": np.nan, "WinRate%": np.nan, "MaxDD%": np.nan, "Risk%": np.nan, "Trades": 0}
+        signal = signal_series.reindex(df.index).fillna(0).astype(float)
+        position = signal.replace(0, np.nan).ffill().fillna(0)
+        ret = df["Close"].pct_change().fillna(0)
+        strategy_ret = ret * position.shift(1).fillna(0)
+        equity = (1 + strategy_ret).cumprod()
+        ann = self._annualization_factor(interval)
+        sharpe = 0.0
+        if strategy_ret.std() > 1e-12:
+            sharpe = float((strategy_ret.mean() / strategy_ret.std()) * np.sqrt(ann))
+        max_dd = float((equity / equity.cummax() - 1).min())
+        wins = int((strategy_ret > 0).sum())
+        active = int((strategy_ret != 0).sum())
+        winrate = (wins / active * 100.0) if active else 0.0
+        trades = int((position.diff().abs() > 0).sum())
+        total_return = float((equity.iloc[-1] - 1) * 100)
+        risk = abs(max_dd) * 100
+        return {
+            "Return%": total_return,
+            "Sharpe": sharpe,
+            "WinRate%": winrate,
+            "MaxDD%": max_dd * 100,
+            "Risk%": risk,
+            "Trades": trades,
+        }
+
+    def build_indicator_signal_series(self, df, indicator, params):
+        c = df["Close"]
+        if indicator == "EMA":
+            fast = c.ewm(span=int(params["ema_fast"]), adjust=False).mean()
+            slow = c.ewm(span=int(params["ema_slow"]), adjust=False).mean()
+            return pd.Series(np.where(fast > slow, 1, -1), index=df.index)
+        if indicator == "SMA":
+            fast = c.rolling(int(params["sma_fast"])).mean()
+            slow = c.rolling(int(params["sma_slow"])).mean()
+            return pd.Series(np.where(fast > slow, 1, -1), index=df.index).fillna(0)
+        if indicator == "RSI":
+            rsi = self.compute_rsi(df, int(params["rsi_period"]))
+            sig = pd.Series(0, index=df.index, dtype=float)
+            sig[rsi < float(params["rsi_buy"])] = 1
+            sig[rsi > float(params["rsi_sell"])] = -1
+            return sig
+        if indicator == "MACD":
+            macd, sig, _ = self.compute_macd(df, int(params["macd_fast"]), int(params["macd_slow"]), int(params["macd_signal"]))
+            return pd.Series(np.where(macd > sig, 1, -1), index=df.index)
+        return pd.Series(0, index=df.index, dtype=float)
+
+    def load_backtest_db(self):
+        if not os.path.exists(BACKTEST_DB_FILE):
+            return {}
+        try:
+            with open(BACKTEST_DB_FILE, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def save_backtest_db(self, db):
+        os.makedirs(CFG_FOLDER, exist_ok=True)
+        with open(BACKTEST_DB_FILE, "w", encoding="utf-8") as fh:
+            json.dump(db, fh, ensure_ascii=False, indent=2)
+
+    def get_optimized_record(self, ticker, period, interval):
+        db = self.load_backtest_db()
+        return db.get(f"{ticker}|{period}|{interval}")
+
+    def compute_backtest_score(self, metrics, objective):
+        score = (
+            metrics.get("Return%", 0.0) * float(objective.get("w_return", 1.0))
+            + metrics.get("Sharpe", 0.0) * float(objective.get("w_sharpe", 1.0))
+            + metrics.get("WinRate%", 0.0) * float(objective.get("w_winrate", 0.5))
+            - metrics.get("Risk%", 0.0) * float(objective.get("w_risk", 0.7))
+        )
+        constraints_ok = (
+            metrics.get("Return%", -1e9) >= float(objective.get("min_return", -1e9))
+            and metrics.get("Sharpe", -1e9) >= float(objective.get("min_sharpe", -1e9))
+            and metrics.get("WinRate%", -1e9) >= float(objective.get("min_winrate", -1e9))
+            and metrics.get("Risk%", 1e9) <= float(objective.get("max_risk", 1e9))
+        )
+        return score if constraints_ok else -1e12
+
+    def run_backtest_optimization(self, ticker, period, interval, objective):
+        df = self.fetch_market_data(ticker, period, interval, force_refresh=True)
+        if df.empty or len(df) < 120:
+            return [], None
+
+        param_sets = []
+        for f in (8, 12, 20):
+            for s in (21, 34, 50, 80):
+                if f < s:
+                    param_sets.append(("EMA", {"ema_fast": f, "ema_slow": s}))
+        for f in (10, 20, 30):
+            for s in (50, 100, 150):
+                if f < s:
+                    param_sets.append(("SMA", {"sma_fast": f, "sma_slow": s}))
+        for rp in (7, 14, 21):
+            for rb, rs in ((30, 70), (35, 65), (40, 60)):
+                param_sets.append(("RSI", {"rsi_period": rp, "rsi_buy": rb, "rsi_sell": rs}))
+        for mf in (8, 12):
+            for ms in (21, 26, 35):
+                for sg in (7, 9, 12):
+                    if mf < ms:
+                        param_sets.append(("MACD", {"macd_fast": mf, "macd_slow": ms, "macd_signal": sg}))
+
+        results = []
+        best = None
+        best_score = -1e18
+        base = self.default_indicator_params()
+        for indicator, override in param_sets:
+            params = dict(base)
+            params.update(override)
+            sig_series = self.build_indicator_signal_series(df, indicator, params)
+            metrics = self.evaluate_strategy(df, sig_series, interval=interval)
+            score = self.compute_backtest_score(metrics, objective)
+            row = {
+                "Ticker": ticker,
+                "Period": period,
+                "Interval": interval,
+                "Indicator": indicator,
+                "Score": score,
+                **metrics,
+                "Params": json.dumps(override, ensure_ascii=False),
+            }
+            results.append(row)
+            if score > best_score:
+                best_score = score
+                best = row
+
+        os.makedirs(BACKTEST_RESULTS_DIR, exist_ok=True)
+        out_path = os.path.join(BACKTEST_RESULTS_DIR, f"{ticker}_{period}_{interval}_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv")
+        pd.DataFrame(results).sort_values("Score", ascending=False).to_csv(out_path, index=False)
+
+        db = self.load_backtest_db()
+        db[f"{ticker}|{period}|{interval}"] = {
+            "best_indicator": best.get("Indicator") if best else None,
+            "best_score": best.get("Score") if best else None,
+            "metrics": {k: best.get(k) for k in ["Return%", "Sharpe", "WinRate%", "MaxDD%", "Risk%", "Trades"]} if best else {},
+            "params": json.loads(best.get("Params")) if best and best.get("Params") else {},
+            "updated_at": datetime.utcnow().isoformat(),
+            "results_file": out_path,
+            "objective": objective,
+        }
+        self.save_backtest_db(db)
+        return results, db[f"{ticker}|{period}|{interval}"]
 
     def compute_line_entry_points(self, df):
         if len(df) < 100:
@@ -599,6 +778,119 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         wnd.exec_()
 
 
+class BacktestWindow(QDialog, MarketDataMixin):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.cache = parent.cache
+        self.setWindowTitle("Backtest Lab")
+        self.resize(1450, 860)
+        self._build_ui()
+        self._theme()
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+
+        self.ticker_edit = QLineEdit(self.parent_window.current_ticker)
+        self.period_combo = QComboBox(); self.period_combo.addItems(["1mo", "3mo", "6mo", "1y", "2y", "5y"]); self.period_combo.setCurrentText("1y")
+        self.interval_combo = QComboBox(); self.interval_combo.addItems(["5m", "15m", "1h", "1d", "1wk"]); self.interval_combo.setCurrentText("1d")
+
+        self.w_return = QDoubleSpinBox(); self.w_return.setRange(0.0, 5.0); self.w_return.setValue(1.0); self.w_return.setSingleStep(0.1)
+        self.w_sharpe = QDoubleSpinBox(); self.w_sharpe.setRange(0.0, 5.0); self.w_sharpe.setValue(1.2); self.w_sharpe.setSingleStep(0.1)
+        self.w_win = QDoubleSpinBox(); self.w_win.setRange(0.0, 5.0); self.w_win.setValue(0.6); self.w_win.setSingleStep(0.1)
+        self.w_risk = QDoubleSpinBox(); self.w_risk.setRange(0.0, 5.0); self.w_risk.setValue(0.8); self.w_risk.setSingleStep(0.1)
+
+        self.min_return = QDoubleSpinBox(); self.min_return.setRange(-100.0, 500.0); self.min_return.setValue(5.0)
+        self.min_sharpe = QDoubleSpinBox(); self.min_sharpe.setRange(-5.0, 10.0); self.min_sharpe.setValue(0.3)
+        self.min_win = QDoubleSpinBox(); self.min_win.setRange(0.0, 100.0); self.min_win.setValue(45.0)
+        self.max_risk = QDoubleSpinBox(); self.max_risk.setRange(0.0, 100.0); self.max_risk.setValue(35.0)
+
+        self.run_btn = QPushButton("Run backtest optimization")
+        self.run_btn.clicked.connect(self.run_backtest)
+
+        widgets = [
+            ("Ticker", self.ticker_edit), ("Period", self.period_combo), ("Interval", self.interval_combo),
+            ("W Return", self.w_return), ("W Sharpe", self.w_sharpe), ("W WinRate", self.w_win), ("W Risk", self.w_risk),
+            ("Min Return%", self.min_return), ("Min Sharpe", self.min_sharpe), ("Min WinRate%", self.min_win), ("Max Risk%", self.max_risk),
+        ]
+        for label, widget in widgets:
+            top.addWidget(QLabel(label))
+            top.addWidget(widget)
+        top.addWidget(self.run_btn)
+        top.addStretch(1)
+        layout.addLayout(top)
+
+        self.table = QTableWidget(0, 11)
+        self.table.setHorizontalHeaderLabels(["Indicator", "Score", "Return%", "Sharpe", "WinRate%", "MaxDD%", "Risk%", "Trades", "Params", "Period", "Interval"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.table)
+
+        self.best_label = QLabel("Best: -")
+        self.log = QTextBrowser(); self.log.setMaximumHeight(160)
+        layout.addWidget(self.best_label)
+        layout.addWidget(self.log)
+
+    def _theme(self):
+        self.setStyleSheet(
+            """
+            QDialog, QWidget { background: #0b0f14; color: #d7deea; font-size: 10.5pt; }
+            QLabel { color: #f6a500; font-weight: 600; }
+            QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
+            QPushButton:hover { background: #233247; }
+            QComboBox, QTextBrowser, QTableWidget, QLineEdit, QDoubleSpinBox { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            QTableWidget::item { color: #d7deea; background: #081321; }
+            QHeaderView::section { background: #f3f4f6; color: #000000; border: 1px solid #a0aec0; padding: 4px; font-weight: 700; }
+            """
+        )
+
+    def run_backtest(self):
+        ticker = self.ticker_edit.text().strip().upper()
+        if not ticker:
+            QMessageBox.warning(self, "Ticker required", "Input ticker.")
+            return
+        period = self.period_combo.currentText()
+        interval = self.interval_combo.currentText()
+        objective = {
+            "w_return": self.w_return.value(),
+            "w_sharpe": self.w_sharpe.value(),
+            "w_winrate": self.w_win.value(),
+            "w_risk": self.w_risk.value(),
+            "min_return": self.min_return.value(),
+            "min_sharpe": self.min_sharpe.value(),
+            "min_winrate": self.min_win.value(),
+            "max_risk": self.max_risk.value(),
+        }
+        self.log.append(f"Run backtest for {ticker} {period}/{interval}...")
+        results, best = self.run_backtest_optimization(ticker, period, interval, objective)
+        if not results:
+            self.log.append("No data enough for backtest.")
+            return
+
+        results = sorted(results, key=lambda x: x.get("Score", -1e12), reverse=True)
+        self.table.setRowCount(0)
+        for row_data in results:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            vals = [
+                row_data.get("Indicator"), row_data.get("Score"), row_data.get("Return%"), row_data.get("Sharpe"),
+                row_data.get("WinRate%"), row_data.get("MaxDD%"), row_data.get("Risk%"), row_data.get("Trades"),
+                row_data.get("Params"), row_data.get("Period"), row_data.get("Interval"),
+            ]
+            for c, val in enumerate(vals):
+                txt = f"{val:.4f}" if isinstance(val, float) else str(val)
+                self.table.setItem(row, c, QTableWidgetItem(txt))
+
+        m = best.get("metrics", {}) if best else {}
+        self.best_label.setText(
+            f"Best: {best.get('best_indicator', 'n/a')} | Return {m.get('Return%', 0):.2f}% | Sharpe {m.get('Sharpe', 0):.2f} | WinRate {m.get('WinRate%', 0):.2f}% | Risk {m.get('Risk%', 0):.2f}%"
+        )
+        self.log.append(f"Saved optimized params into: {BACKTEST_DB_FILE}")
+        self.log.append(f"Detailed CSV: {best.get('results_file', 'n/a')}")
+
+
+
 class ScreenerWindow(QDialog, MarketDataMixin):
     def __init__(self, parent):
         super().__init__(parent)
@@ -626,6 +918,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.db_combo = QComboBox(); self.db_combo.addItems(["Top 200", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
         self.period_combo = QComboBox(); self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y"]); self.period_combo.setCurrentText("1y")
         self.interval_combo = QComboBox(); self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk"]); self.interval_combo.setCurrentText("1d")
+        self.param_mode_combo = QComboBox(); self.param_mode_combo.addItems(["Standard params", "Optimized params"])
 
         self.start_btn = QPushButton("Start"); self.start_btn.clicked.connect(self.start_scan)
         self.pause_btn = QPushButton("Pause"); self.pause_btn.clicked.connect(self.pause_scan)
@@ -633,14 +926,15 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.download_btn = QPushButton("Download scan file"); self.download_btn.clicked.connect(self.download_scan)
 
         for w in [QLabel("Universe"), self.db_combo, QLabel("Period"), self.period_combo, QLabel("Interval"), self.interval_combo,
-                  self.start_btn, self.pause_btn, self.stop_btn, self.download_btn]:
+                  QLabel("Params"), self.param_mode_combo, self.start_btn, self.pause_btn, self.stop_btn, self.download_btn]:
             ctl.addWidget(w)
         ctl.addStretch(1)
         layout.addLayout(ctl)
 
         self.display_columns = [
             "Ticker", "Price", "Signal", "EMA20", "EMA50", "SMA20", "SMA50", "RSI_SIG", "MACD_SIG", "LINE_SIG",
-            "RSI", "MACDΔ", "Trend", "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS",
+            "RSI", "MACDΔ", "Trend", "BT_Return%", "BT_Sharpe", "BT_WinRate%", "BT_Risk%", "BT_Trades",
+            "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS",
             "ROE", "ROA", "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation", "Open"
         ]
 
@@ -751,13 +1045,23 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             self.log.append(f"{ticker}: no data")
             return
 
-        main_signal, all_signals = self.compute_signal(df)
-        votes = self.indicator_votes(df)
-        line_sig = votes.get("LINE", "NEUTRAL")
-        rsi = self.compute_rsi(df).iloc[-1] if len(df) > 20 else np.nan
-        macd, macd_sig, _ = self.compute_macd(df)
-        trend = "Up" if df["Close"].iloc[-1] > df["Close"].ewm(span=50).mean().iloc[-1] else "Down"
+        optimized = None
+        opt_params = None
+        if self.param_mode_combo.currentText() == "Optimized params":
+            optimized = self.parent_window.get_optimized_record(ticker, period, interval)
+            opt_params = optimized.get("params") if optimized else None
 
+        main_signal, _ = self.compute_signal(df, params=opt_params)
+        votes = self.indicator_votes(df, params=opt_params)
+        line_sig = votes.get("LINE", "NEUTRAL")
+        rsi_period = int(opt_params.get("rsi_period", 14)) if isinstance(opt_params, dict) else 14
+        rsi = self.compute_rsi(df, period=rsi_period).iloc[-1] if len(df) > 20 else np.nan
+        macd_params = self.merge_indicator_params(opt_params)
+        macd, macd_sig, _ = self.compute_macd(df, macd_params["macd_fast"], macd_params["macd_slow"], macd_params["macd_signal"])
+        trend_span = int(self.merge_indicator_params(opt_params).get("ema_slow", 50))
+        trend = "Up" if df["Close"].iloc[-1] > df["Close"].ewm(span=trend_span).mean().iloc[-1] else "Down"
+
+        bt_metrics = (optimized or {}).get("metrics", {})
         info = self.parent_window.fetch_ticker_info(ticker)
         row = {
             "Ticker": ticker,
@@ -773,6 +1077,11 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
             "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
             "Trend": trend,
+            "BT_Return%": bt_metrics.get("Return%", np.nan),
+            "BT_Sharpe": bt_metrics.get("Sharpe", np.nan),
+            "BT_WinRate%": bt_metrics.get("WinRate%", np.nan),
+            "BT_Risk%": bt_metrics.get("Risk%", np.nan),
+            "BT_Trades": bt_metrics.get("Trades", 0),
             "LineSignal": line_sig,
             "MarketCap": info.get("marketCap", "n/a"),
             "EnterpriseValue": info.get("enterpriseValue", "n/a"),
@@ -906,6 +1215,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         ensure_openai_key_file()
         self._build_ui()
+        self._setup_menu()
         self._theme()
         QTimer.singleShot(0, lambda: self.refresh_data(force_refresh=True))
 
@@ -960,6 +1270,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             ("Start realtime", lambda: self.realtime_timer.start(30000)),
             ("Stop realtime", self.realtime_timer.stop),
             ("Open dynamic screener", self.open_screener),
+            ("Open backtest lab", self.open_backtest),
             ("Open financial statements", self.open_financial_statements),
         ]
         for title, callback in buttons:
@@ -969,6 +1280,15 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         rl.addStretch(1)
 
         split.addWidget(left); split.addWidget(right); split.setSizes([1280, 390])
+
+    def _setup_menu(self):
+        tools_menu = self.menuBar().addMenu("Tools")
+        backtest_action = tools_menu.addAction("Backtest Lab")
+        backtest_action.triggered.connect(self.open_backtest)
+        screener_action = tools_menu.addAction("Dynamic Screener")
+        screener_action.triggered.connect(self.open_screener)
+        statements_action = tools_menu.addAction("Financial Statements")
+        statements_action.triggered.connect(self.open_financial_statements)
 
     def _theme(self):
         self.setStyleSheet(
@@ -1234,6 +1554,11 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
     def open_stock_window(self, ticker):
         wnd = StockDetailsWindow(self, ticker, self.current_period, self.current_interval)
+        wnd.show()
+        self.child_windows.append(wnd)
+
+    def open_backtest(self):
+        wnd = BacktestWindow(self)
         wnd.show()
         self.child_windows.append(wnd)
 
