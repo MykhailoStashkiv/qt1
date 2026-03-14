@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QSpinBox,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -795,6 +796,8 @@ class BacktestWindow(QDialog, MarketDataMixin):
         self.ticker_edit = QLineEdit(self.parent_window.current_ticker)
         self.period_combo = QComboBox(); self.period_combo.addItems(["1mo", "3mo", "6mo", "1y", "2y", "5y"]); self.period_combo.setCurrentText("1y")
         self.interval_combo = QComboBox(); self.interval_combo.addItems(["5m", "15m", "1h", "1d", "1wk"]); self.interval_combo.setCurrentText("1d")
+        self.universe_combo = QComboBox(); self.universe_combo.addItems(["Top 200", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
+        self.limit_spin = QSpinBox(); self.limit_spin.setRange(10, 3000); self.limit_spin.setValue(200)
 
         self.w_return = QDoubleSpinBox(); self.w_return.setRange(0.0, 5.0); self.w_return.setValue(1.0); self.w_return.setSingleStep(0.1)
         self.w_sharpe = QDoubleSpinBox(); self.w_sharpe.setRange(0.0, 5.0); self.w_sharpe.setValue(1.2); self.w_sharpe.setSingleStep(0.1)
@@ -808,9 +811,11 @@ class BacktestWindow(QDialog, MarketDataMixin):
 
         self.run_btn = QPushButton("Run backtest optimization")
         self.run_btn.clicked.connect(self.run_backtest)
+        self.run_universe_btn = QPushButton("Run backtest for universe")
+        self.run_universe_btn.clicked.connect(self.run_backtest_universe)
 
         widgets = [
-            ("Ticker", self.ticker_edit), ("Period", self.period_combo), ("Interval", self.interval_combo),
+            ("Ticker", self.ticker_edit), ("Universe", self.universe_combo), ("Limit", self.limit_spin), ("Period", self.period_combo), ("Interval", self.interval_combo),
             ("W Return", self.w_return), ("W Sharpe", self.w_sharpe), ("W WinRate", self.w_win), ("W Risk", self.w_risk),
             ("Min Return%", self.min_return), ("Min Sharpe", self.min_sharpe), ("Min WinRate%", self.min_win), ("Max Risk%", self.max_risk),
         ]
@@ -818,6 +823,7 @@ class BacktestWindow(QDialog, MarketDataMixin):
             top.addWidget(QLabel(label))
             top.addWidget(widget)
         top.addWidget(self.run_btn)
+        top.addWidget(self.run_universe_btn)
         top.addStretch(1)
         layout.addLayout(top)
 
@@ -845,14 +851,8 @@ class BacktestWindow(QDialog, MarketDataMixin):
             """
         )
 
-    def run_backtest(self):
-        ticker = self.ticker_edit.text().strip().upper()
-        if not ticker:
-            QMessageBox.warning(self, "Ticker required", "Input ticker.")
-            return
-        period = self.period_combo.currentText()
-        interval = self.interval_combo.currentText()
-        objective = {
+    def _objective(self):
+        return {
             "w_return": self.w_return.value(),
             "w_sharpe": self.w_sharpe.value(),
             "w_winrate": self.w_win.value(),
@@ -862,6 +862,15 @@ class BacktestWindow(QDialog, MarketDataMixin):
             "min_winrate": self.min_win.value(),
             "max_risk": self.max_risk.value(),
         }
+
+    def run_backtest(self):
+        ticker = self.ticker_edit.text().strip().upper()
+        if not ticker:
+            QMessageBox.warning(self, "Ticker required", "Input ticker.")
+            return
+        period = self.period_combo.currentText()
+        interval = self.interval_combo.currentText()
+        objective = self._objective()
         self.log.append(f"Run backtest for {ticker} {period}/{interval}...")
         results, best = self.run_backtest_optimization(ticker, period, interval, objective)
         if not results:
@@ -888,6 +897,59 @@ class BacktestWindow(QDialog, MarketDataMixin):
         )
         self.log.append(f"Saved optimized params into: {BACKTEST_DB_FILE}")
         self.log.append(f"Detailed CSV: {best.get('results_file', 'n/a')}")
+
+    def run_backtest_universe(self):
+        period = self.period_combo.currentText()
+        interval = self.interval_combo.currentText()
+        objective = self._objective()
+        source = self.universe_combo.currentText()
+        tickers = self.parent_window.load_universe(source)[: self.limit_spin.value()]
+        self.log.append(f"Universe backtest started: {source}, tickers={len(tickers)}, tf={period}/{interval}")
+
+        success = 0
+        failed = 0
+        best_rows = []
+        for idx, ticker in enumerate(tickers, start=1):
+            results, best = self.run_backtest_optimization(ticker, period, interval, objective)
+            if best and results:
+                success += 1
+                metrics = best.get("metrics", {})
+                best_rows.append({
+                    "Ticker": ticker,
+                    "BestIndicator": best.get("best_indicator", "n/a"),
+                    "Score": best.get("best_score", np.nan),
+                    "Return%": metrics.get("Return%", np.nan),
+                    "Sharpe": metrics.get("Sharpe", np.nan),
+                    "WinRate%": metrics.get("WinRate%", np.nan),
+                    "Risk%": metrics.get("Risk%", np.nan),
+                })
+                self.log.append(f"[{idx}/{len(tickers)}] {ticker}: OK ({best.get('best_indicator', 'n/a')})")
+            else:
+                failed += 1
+                self.log.append(f"[{idx}/{len(tickers)}] {ticker}: no data/failed")
+            QApplication.processEvents()
+
+        if best_rows:
+            self.table.setRowCount(0)
+            sorted_rows = sorted(best_rows, key=lambda x: x.get("Score", -1e12), reverse=True)
+            for row_data in sorted_rows:
+                row = self.table.rowCount()
+                self.table.insertRow(row)
+                vals = [
+                    row_data.get("BestIndicator"), row_data.get("Score"), row_data.get("Return%"), row_data.get("Sharpe"),
+                    row_data.get("WinRate%"), np.nan, row_data.get("Risk%"), "-",
+                    "optimized_saved", period, interval,
+                ]
+                for c, val in enumerate(vals):
+                    txt = f"{val:.4f}" if isinstance(val, float) and not np.isnan(val) else str(val)
+                    self.table.setItem(row, c, QTableWidgetItem(txt))
+
+            top = sorted_rows[0]
+            self.best_label.setText(
+                f"Universe best: {top['Ticker']} | {top['BestIndicator']} | Return {top['Return%']:.2f}% | Sharpe {top['Sharpe']:.2f} | WinRate {top['WinRate%']:.2f}%"
+            )
+
+        self.log.append(f"Universe backtest complete. success={success}, failed={failed}. Optimized params saved to {BACKTEST_DB_FILE}")
 
 
 
