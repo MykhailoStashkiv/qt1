@@ -1190,7 +1190,12 @@ class ScreenerScanWorker(QObject, MarketDataMixin):
             merged_params = self.merge_indicator_params(opt_params)
             rsi_period = int(merged_params.get("rsi_period", 14))
             rsi = self.compute_rsi(df, period=rsi_period).iloc[-1] if len(df) > 20 else np.nan
-            macd, macd_sig, _ = self.compute_macd(df, merged_params["macd_fast"], merged_params["macd_slow"], merged_params["macd_signal"])
+            macd, macd_sig, _ = self.compute_macd(
+                df,
+                int(merged_params["macd_fast"]),
+                int(merged_params["macd_slow"]),
+                int(merged_params["macd_signal"]),
+            )
             trend_span = int(merged_params.get("ema_slow", 50))
             trend = "Up" if df["Close"].iloc[-1] > df["Close"].ewm(span=trend_span).mean().iloc[-1] else "Down"
 
@@ -1533,7 +1538,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         worker.failed.connect(self.on_worker_failed)
         worker.finished.connect(lambda *_ , t=thread: t.quit())
         worker.failed.connect(lambda *_ , t=thread: t.quit())
-        thread.finished.connect(self.on_worker_thread_finished)
+        thread.finished.connect(lambda t=thread, w=worker: self.on_worker_thread_finished(t, w))
         thread.start()
 
     def on_worker_finished(self, row, message):
@@ -1546,12 +1551,14 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.log.append(message)
         self.scan_busy = False
 
-    def on_worker_thread_finished(self):
-        if self.worker is not None:
-            self.worker.deleteLater()
+    def on_worker_thread_finished(self, thread, worker):
+        if worker is not None:
+            worker.deleteLater()
+        if thread is not None:
+            thread.deleteLater()
+        if self.worker is worker:
             self.worker = None
-        if self.worker_thread is not None:
-            self.worker_thread.deleteLater()
+        if self.worker_thread is thread:
             self.worker_thread = None
 
     def _passes_filter(self, data):
