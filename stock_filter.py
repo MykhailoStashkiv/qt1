@@ -2,6 +2,7 @@ import os
 import sys
 import time
 import json
+import traceback
 from datetime import datetime
 from urllib import request, error
 
@@ -1173,8 +1174,10 @@ class ScreenerScanWorker(QObject, MarketDataMixin):
     @pyqtSlot()
     def run(self):
         try:
+            print(f"[ScreenerWorker] start ticker={self.ticker} period={self.period} interval={self.interval} optimized={self.use_optimized}")
             df = self.fetch_market_data(self.ticker, self.period, self.interval, force_refresh=False)
             if df.empty:
+                print(f"[ScreenerWorker] no data ticker={self.ticker}")
                 self.failed.emit(f"{self.ticker}: no data")
                 return
 
@@ -1244,7 +1247,9 @@ class ScreenerScanWorker(QObject, MarketDataMixin):
             }
             self.finished.emit(row, f"{self.ticker}: {main_signal}")
         except Exception as exc:
-            self.failed.emit(f"{self.ticker}: worker error: {exc}")
+            tb = traceback.format_exc(limit=20)
+            print(f"[ScreenerWorker] exception ticker={self.ticker}: {exc}\n{tb}")
+            self.failed.emit(f"{self.ticker}: worker error: {exc}\n{tb}")
 
 
 class MetricsTrendsWindow(QDialog):
@@ -1487,9 +1492,11 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             self.apply_filters()
             self.scan_active = True
             self.scan_paused = False
+            print(f"[Screener] start universe={self.db_combo.currentText()} size={len(self.universe)}")
             self.log.append(f"Scan started for {len(self.universe)} symbols")
         elif self.scan_paused:
             self.scan_paused = False
+            print("[Screener] resumed")
             self.log.append("Scan resumed")
 
         self.scan_timer.start(350)
@@ -1511,6 +1518,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             self.worker_thread.wait(100)
             self.worker_thread = None
             self.worker = None
+        print("[Screener] stopped")
         self.log.append("Scan stopped")
 
     def scan_next(self):
@@ -1518,11 +1526,13 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             return
         if self.scan_index >= len(self.universe):
             self.log.append("Scan complete")
+            print("[Screener] complete")
             self.stop_scan()
             return
 
         ticker = self.universe[self.scan_index]
         self.scan_index += 1
+        print(f"[Screener] scan_next ticker={ticker} idx={self.scan_index}/{len(self.universe)}")
         period = self.period_combo.currentText()
         interval = self.interval_combo.currentText()
         use_optimized = self.param_mode_combo.currentText() == "Optimized params"
@@ -1545,13 +1555,16 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.rows.append(row)
         self.apply_filters()
         self.log.append(message)
+        print(f"[Screener] worker finished: {message}")
         self.scan_busy = False
 
     def on_worker_failed(self, message):
         self.log.append(message)
+        print(f"[Screener] worker failed: {message}")
         self.scan_busy = False
 
     def on_worker_thread_finished(self, thread, worker):
+        print("[Screener] worker thread finished")
         if worker is not None:
             worker.deleteLater()
         if thread is not None:
