@@ -34,6 +34,7 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem,
     QTextBrowser,
     QScrollArea,
+    QToolBox,
     QVBoxLayout,
     QWidget,
 )
@@ -1655,6 +1656,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             ("Open dynamic screener", self.open_screener),
             ("Open backtest lab", self.open_backtest),
             ("Open metrics & competitors", self.open_metrics_trends),
+            ("Open financial dashboard", self.open_financial_dashboard),
             ("Open financial statements", self.open_financial_statements),
         ]
         for title, callback in buttons:
@@ -1673,6 +1675,8 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         screener_action.triggered.connect(self.open_screener)
         metrics_action = tools_menu.addAction("Metrics & Competitors")
         metrics_action.triggered.connect(self.open_metrics_trends)
+        dashboard_action = tools_menu.addAction("Financial Metrics Dashboard")
+        dashboard_action.triggered.connect(self.open_financial_dashboard)
         statements_action = tools_menu.addAction("Financial Statements")
         statements_action.triggered.connect(self.open_financial_statements)
 
@@ -2025,10 +2029,475 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         wnd.show()
         self.child_windows.append(wnd)
 
+    def open_financial_dashboard(self):
+        wnd = FinancialMetricsDashboardWindow(self)
+        wnd.show()
+        self.child_windows.append(wnd)
+
     def open_screener(self):
         wnd = ScreenerWindow(self)
         wnd.show()
         self.child_windows.append(wnd)
+
+
+class MetricChartCard(QWidget):
+    def __init__(self, title, value_type, series, description=""):
+        super().__init__()
+        self.value_type = value_type
+        self.series = series
+        lay = QVBoxLayout(self)
+        self.title = QLabel(title)
+        self.subtitle = QLabel(description)
+        self.subtitle.setStyleSheet("color:#9ea9b7;font-size:9pt;")
+        self.plot = pg.PlotWidget()
+        self.plot.setBackground("#0b111c")
+        self.plot.showGrid(x=True, y=True, alpha=0.15)
+        lay.addWidget(self.title)
+        if description:
+            lay.addWidget(self.subtitle)
+        lay.addWidget(self.plot)
+        self._render()
+
+    def _fmt(self, val):
+        if val is None or (isinstance(val, float) and np.isnan(val)):
+            return "n/a"
+        if self.value_type == "percent":
+            return f"{val:.2f}%"
+        if self.value_type == "currency":
+            return f"${val:,.2f}"
+        if self.value_type == "perShare":
+            return f"${val:.4f}"
+        if self.value_type == "integer":
+            return f"{int(val):,}"
+        return f"{val:.4f}"
+
+    def _render(self):
+        self.plot.clear()
+        if self.series is None or len(self.series.dropna()) == 0:
+            self.plot.setTitle("Insufficient data")
+            return
+        s = self.series.dropna()
+        xs = np.arange(len(s))
+        ys = s.astype(float).values
+        self.plot.plot(xs, ys, pen=pg.mkPen("#4ac6ff", width=1.8), symbol='o', symbolSize=4, symbolBrush="#f6a500")
+        labels = [str(i)[:10] for i in s.index]
+        ax = self.plot.getAxis('bottom')
+        ax.setTicks([list(zip(xs, labels))])
+        self.plot.setTitle(f"Latest: {self._fmt(float(ys[-1]))} | {labels[-1]}")
+
+
+class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.cache = parent.cache
+        self.setWindowTitle("Financial Metrics Dashboard")
+        self.resize(1650, 980)
+        self._build_ui()
+        self._theme()
+
+    @staticmethod
+    def _safe_div(a, b):
+        try:
+            return a / b.replace(0, np.nan)
+        except Exception:
+            return pd.Series(dtype=float)
+
+    @staticmethod
+    def _to_series(frame, names):
+        if frame is None or frame.empty:
+            return pd.Series(dtype=float)
+        for nm in names:
+            if nm in frame.index:
+                s = pd.to_numeric(frame.loc[nm], errors="coerce")
+                s.index = pd.to_datetime(s.index, errors='coerce')
+                s = s.dropna()
+                return s.sort_index()
+        return pd.Series(dtype=float)
+
+    def _get_frames(self, ticker, freq):
+        tk = yfinance.Ticker(ticker)
+        q = freq == "Quarterly"
+        if q:
+            return tk.quarterly_financials, tk.quarterly_balance_sheet, tk.quarterly_cashflow, tk.info or {}
+        return tk.financials, tk.balance_sheet, tk.cashflow, tk.info or {}
+
+    def _const_series(self, value, index):
+        if index is None or len(index) == 0 or value is None:
+            return pd.Series(dtype=float)
+        return pd.Series([value] * len(index), index=index)
+
+    def _build_metric_entries(self, fin, bal, cf, info):
+        rev = self._to_series(fin, ["Total Revenue", "Revenue"])
+        gp = self._to_series(fin, ["Gross Profit"])
+        op_inc = self._to_series(fin, ["Operating Income"])
+        ebitda = self._to_series(fin, ["EBITDA"])
+        ebit = self._to_series(fin, ["EBIT"])
+        net_inc = self._to_series(fin, ["Net Income", "Net Income Common Stockholders"])
+        pretax = self._to_series(fin, ["Pretax Income", "Income Before Tax"])
+        tax_exp = self._to_series(fin, ["Tax Provision", "Tax Rate For Calcs"])  # partial
+
+        ocf = self._to_series(cf, ["Operating Cash Flow", "Total Cash From Operating Activities"])
+        fcf = self._to_series(cf, ["Free Cash Flow"])
+        capex = self._to_series(cf, ["Capital Expenditure", "Capital Expenditures"])
+        dividends = self._to_series(cf, ["Cash Dividends Paid", "Common Stock Dividend Paid"])
+        sbc = self._to_series(cf, ["Stock Based Compensation"])
+
+        total_assets = self._to_series(bal, ["Total Assets"])
+        equity = self._to_series(bal, ["Stockholders Equity", "Total Stockholder Equity", "Total Equity Gross Minority Interest"])
+        curr_assets = self._to_series(bal, ["Current Assets", "Total Current Assets"])
+        curr_liab = self._to_series(bal, ["Current Liabilities", "Total Current Liabilities"])
+        cash_eq = self._to_series(bal, ["Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"])
+        inventory = self._to_series(bal, ["Inventory"])
+        recv = self._to_series(bal, ["Accounts Receivable", "Net Receivables"])
+        payables = self._to_series(bal, ["Accounts Payable"])
+        total_debt = self._to_series(bal, ["Total Debt"])
+        st_debt = self._to_series(bal, ["Current Debt", "Short Long Term Debt"])
+        lt_debt = self._to_series(bal, ["Long Term Debt"])
+        shares = self._to_series(bal, ["Ordinary Shares Number", "Share Issued"])
+
+        if fcf.empty and (ocf is not None and capex is not None and not ocf.empty):
+            fcf = ocf + capex
+
+        idx = rev.index if not rev.empty else (net_inc.index if not net_inc.empty else total_assets.index)
+        if idx is None or len(idx) == 0:
+            idx = pd.Index([])
+
+        sh = shares.reindex(idx).ffill().bfill() if not shares.empty else self._const_series(info.get("sharesOutstanding"), idx)
+        price = self._const_series(info.get("regularMarketPrice"), idx)
+        mcap = self._const_series(info.get("marketCap"), idx)
+        ev = self._const_series(info.get("enterpriseValue"), idx)
+
+        # helpers
+        yoy = lambda s: (s.pct_change(1) * 100) if s is not None and len(s) > 1 else pd.Series(dtype=float)
+        cagr = lambda s: pd.Series([((float(s.iloc[-1]) / float(s.iloc[0])) ** (1 / max(len(s)-1,1)) - 1) * 100], index=[s.index[-1]]) if s is not None and len(s) > 1 and s.iloc[0] not in [0, np.nan] else pd.Series(dtype=float)
+
+        avg_assets = ((total_assets + total_assets.shift(1)) / 2)
+        avg_equity = ((equity + equity.shift(1)) / 2)
+
+        # core derived
+        eps = self._safe_div(net_inc, sh)
+        dps = self._safe_div(dividends.abs(), sh)
+        bps = self._safe_div(equity, sh)
+        tbvps = self._safe_div(equity, sh)
+        fcf_ps = self._safe_div(fcf, sh)
+
+        gross_m = self._safe_div(gp, rev) * 100
+        op_m = self._safe_div(op_inc, rev) * 100
+        ebitda_m = self._safe_div(ebitda, rev) * 100
+        ebit_m = self._safe_div(ebit, rev) * 100
+        net_m = self._safe_div(net_inc, rev) * 100
+        fcf_m = self._safe_div(fcf, rev) * 100
+        ocf_m = self._safe_div(ocf, rev) * 100
+        pretax_m = self._safe_div(pretax, rev) * 100
+
+        roe = self._safe_div(net_inc, avg_equity) * 100
+        roa = self._safe_div(net_inc, avg_assets) * 100
+        roic = self._safe_div(op_inc, (total_debt + equity)) * 100
+        roce = self._safe_div(ebit, (total_assets - curr_liab)) * 100
+        rotic = self._safe_div(op_inc * (1 - self._safe_div(tax_exp, pretax).fillna(0)), (total_debt + equity)) * 100
+
+        asset_turn = self._safe_div(rev, avg_assets)
+        inv_turn = self._safe_div(rev, inventory)
+        rec_turn = self._safe_div(rev, recv)
+        pay_turn = self._safe_div(rev, payables)
+        wc = curr_assets - curr_liab
+        wc_turn = self._safe_div(rev, wc)
+        dso = self._safe_div(recv * 365, rev)
+        dio = self._safe_div(inventory * 365, rev)
+        dpo = self._safe_div(payables * 365, rev)
+        ccc = dso + dio - dpo
+
+        curr_ratio = self._safe_div(curr_assets, curr_liab)
+        quick_ratio = self._safe_div(curr_assets - inventory, curr_liab)
+        cash_ratio = self._safe_div(cash_eq, curr_liab)
+        ocf_ratio = self._safe_div(ocf, curr_liab)
+
+        net_debt = total_debt - cash_eq
+        dte = self._safe_div(total_debt, equity)
+        dta = self._safe_div(total_debt, total_assets)
+        nde = self._safe_div(net_debt, ebitda)
+        tde = self._safe_div(total_debt, ebitda)
+        int_exp = self._to_series(fin, ["Interest Expense", "Net Interest Income"])
+        int_cov = self._safe_div(ebit, int_exp.abs())
+        eq_ratio = self._safe_div(equity, total_assets)
+        fin_lev = self._safe_div(total_assets, equity)
+
+        pe = self._safe_div(price, eps)
+        ps = self._safe_div(mcap, rev)
+        pb = self._safe_div(mcap, equity)
+        pfcf = self._safe_div(mcap, fcf)
+        ev_rev = self._safe_div(ev, rev)
+        ev_ebitda = self._safe_div(ev, ebitda)
+        ev_ebit = self._safe_div(ev, ebit)
+        eps_g = yoy(eps)
+        peg = self._safe_div(pe, eps_g.replace(0, np.nan))
+        div_yield = self._safe_div(dps, price) * 100
+        earn_yield = self._safe_div(eps, price) * 100
+        fcf_yield = self._safe_div(fcf, mcap) * 100
+        buyback_yield = -yoy(sh)
+        shareholder_yield = div_yield.add(buyback_yield, fill_value=np.nan)
+
+        cash_conversion = self._safe_div(fcf, net_inc)
+        accrual_ratio = self._safe_div(net_inc - ocf, avg_assets)
+        capex_rev = self._safe_div(capex.abs(), rev)
+        capex_ocf = self._safe_div(capex.abs(), ocf)
+        sbc_rev = self._safe_div(sbc, rev) * 100
+
+        # Risk scores approximations when available
+        wc_assets = self._safe_div(wc, total_assets)
+        re_assets = self._safe_div(self._to_series(bal, ["Retained Earnings"]), total_assets)
+        ebit_assets = self._safe_div(ebit, total_assets)
+        sales_assets = self._safe_div(rev, total_assets)
+        mve_tl = self._safe_div(mcap, self._to_series(bal, ["Total Liabilities Net Minority Interest", "Total Liabilities"]))
+        altman = 1.2*wc_assets + 1.4*re_assets + 3.3*ebit_assets + 0.6*mve_tl + 1.0*sales_assets
+        piotroski = pd.Series(dtype=float)
+        if len(idx) >= 2:
+            score = (
+                (net_inc > 0).astype(int)
+                + (ocf > 0).astype(int)
+                + (roa > roa.shift(1)).astype(int)
+                + (ocf > net_inc).astype(int)
+                + (total_debt < total_debt.shift(1)).astype(int)
+                + (curr_ratio > curr_ratio.shift(1)).astype(int)
+                + (sh <= sh.shift(1)).astype(int)
+                + (gross_m > gross_m.shift(1)).astype(int)
+                + (asset_turn > asset_turn.shift(1)).astype(int)
+            )
+            piotroski = score
+
+        tax_burden = self._safe_div(net_inc, pretax)
+        interest_burden = self._safe_div(pretax, ebit)
+
+        # sector optional
+        rule40_fcf = yoy(rev) + fcf_m
+        rule40_ebitda = yoy(rev) + ebitda_m
+
+        metrics = []
+        def add(mid, title, cat, series, vtype="ratio", desc=""):
+            metrics.append({"id": mid, "title": title, "category": cat, "series": series.dropna() if isinstance(series, pd.Series) else pd.Series(dtype=float), "value_type": vtype, "description": desc})
+
+        # Growth
+        add("revenue","Revenue","Growth",rev,"currency")
+        add("revenue_yoy","Revenue growth YoY","Growth",yoy(rev),"percent")
+        add("revenue_qoq","Revenue growth QoQ","Growth",yoy(rev),"percent")
+        add("revenue_cagr","Revenue CAGR","Growth",cagr(rev),"percent")
+        add("gross_profit","Gross profit","Growth",gp,"currency")
+        add("gross_profit_growth","Gross profit growth","Growth",yoy(gp),"percent")
+        add("operating_income","Operating income","Growth",op_inc,"currency")
+        add("operating_income_growth","Operating income growth","Growth",yoy(op_inc),"percent")
+        add("ebitda","EBITDA","Growth",ebitda,"currency")
+        add("ebitda_growth","EBITDA growth","Growth",yoy(ebitda),"percent")
+        add("ebit","EBIT","Growth",ebit,"currency")
+        add("net_income","Net income","Growth",net_inc,"currency")
+        add("net_income_growth","Net income growth","Growth",yoy(net_inc),"percent")
+        add("eps_basic","EPS basic","Growth",eps,"perShare")
+        add("eps_diluted","EPS diluted","Growth",eps,"perShare")
+        add("eps_growth","EPS growth","Growth",eps_g,"percent")
+        add("free_cash_flow","Free cash flow","Cash Flow",fcf,"currency")
+        add("free_cash_flow_growth","Free cash flow growth","Cash Flow",yoy(fcf),"percent")
+        add("operating_cash_flow","Operating cash flow","Cash Flow",ocf,"currency")
+        add("operating_cash_flow_growth","Operating cash flow growth","Cash Flow",yoy(ocf),"percent")
+        add("book_value_per_share","Book value per share","Per-share Metrics",bps,"perShare")
+        add("tangible_book_value_per_share","Tangible book value/share","Per-share Metrics",tbvps,"perShare")
+        add("dividend_per_share","Dividend per share","Per-share Metrics",dps,"perShare")
+        add("dividend_growth","Dividend growth","Per-share Metrics",yoy(dps),"percent")
+        add("share_count","Share count outstanding","Per-share Metrics",sh,"integer")
+        add("share_count_dilution","Share count dilution","Per-share Metrics",yoy(sh),"percent")
+
+        # Margins
+        add("gross_margin","Gross margin","Margins",gross_m,"percent")
+        add("operating_margin","Operating margin","Margins",op_m,"percent")
+        add("ebitda_margin","EBITDA margin","Margins",ebitda_m,"percent")
+        add("ebit_margin","EBIT margin","Margins",ebit_m,"percent")
+        add("net_profit_margin","Net profit margin","Margins",net_m,"percent")
+        add("fcf_margin","Free cash flow margin","Margins",fcf_m,"percent")
+        add("ocf_margin","Operating cash flow margin","Margins",ocf_m,"percent")
+        add("pretax_margin","Pretax margin","Margins",pretax_m,"percent")
+
+        # Profitability/returns
+        add("roe","ROE","Profitability / Returns",roe,"percent")
+        add("roa","ROA","Profitability / Returns",roa,"percent")
+        add("roic","ROIC","Profitability / Returns",roic,"percent")
+        add("roce","ROCE","Profitability / Returns",roce,"percent")
+        add("rotic","ROIC after tax","Profitability / Returns",rotic,"percent")
+
+        # Efficiency
+        add("asset_turnover","Asset turnover","Efficiency",asset_turn)
+        add("inventory_turnover","Inventory turnover","Efficiency",inv_turn)
+        add("receivables_turnover","Receivables turnover","Efficiency",rec_turn)
+        add("payables_turnover","Payables turnover","Efficiency",pay_turn)
+        add("working_capital_turnover","Working capital turnover","Efficiency",wc_turn)
+        add("cash_conversion_cycle","Cash conversion cycle","Efficiency",ccc)
+        add("dso","Days sales outstanding","Efficiency",dso)
+        add("dio","Days inventory outstanding","Efficiency",dio)
+        add("dpo","Days payable outstanding","Efficiency",dpo)
+
+        # Liquidity
+        add("current_ratio","Current ratio","Liquidity",curr_ratio)
+        add("quick_ratio","Quick ratio","Liquidity",quick_ratio)
+        add("cash_ratio","Cash ratio","Liquidity",cash_ratio)
+        add("working_capital","Working capital","Liquidity",wc,"currency")
+        add("operating_cash_flow_ratio","Operating cash flow ratio","Liquidity",ocf_ratio)
+
+        # Debt/solvency
+        add("total_debt","Total debt","Debt / Solvency",total_debt,"currency")
+        add("short_term_debt","Short-term debt","Debt / Solvency",st_debt,"currency")
+        add("long_term_debt","Long-term debt","Debt / Solvency",lt_debt,"currency")
+        add("net_debt","Net debt","Debt / Solvency",net_debt,"currency")
+        add("debt_to_equity","Debt to equity","Debt / Solvency",dte)
+        add("debt_to_assets","Debt to assets","Debt / Solvency",dta)
+        add("net_debt_to_ebitda","Net debt to EBITDA","Debt / Solvency",nde)
+        add("total_debt_to_ebitda","Total debt to EBITDA","Debt / Solvency",tde)
+        add("interest_coverage","Interest coverage","Debt / Solvency",int_cov)
+        add("equity_ratio","Equity ratio","Debt / Solvency",eq_ratio)
+
+        # Valuation
+        add("market_cap","Market cap","Valuation",mcap,"currency")
+        add("enterprise_value","Enterprise value","Valuation",ev,"currency")
+        add("pe","P/E","Valuation",pe)
+        add("forward_pe","Forward P/E","Valuation",self._const_series(info.get("forwardPE"), idx))
+        add("ps","P/S","Valuation",ps)
+        add("pb","P/B","Valuation",pb)
+        add("pfcf","P/FCF","Valuation",pfcf)
+        add("ev_revenue","EV/Revenue","Valuation",ev_rev)
+        add("ev_sales","EV/Sales","Valuation",ev_rev)
+        add("ev_ebitda","EV/EBITDA","Valuation",ev_ebitda)
+        add("ev_ebit","EV/EBIT","Valuation",ev_ebit)
+        add("peg","PEG","Valuation",peg)
+        add("dividend_yield","Dividend yield","Valuation",div_yield,"percent")
+        add("earnings_yield","Earnings yield","Valuation",earn_yield,"percent")
+        add("fcf_yield","Free cash flow yield","Valuation",fcf_yield,"percent")
+        add("buyback_yield","Buyback yield","Valuation",buyback_yield,"percent")
+        add("shareholder_yield","Shareholder yield","Valuation",shareholder_yield,"percent")
+
+        # Cash flow quality
+        add("cash_conversion","Cash conversion (FCF/NI)","Cash Flow",cash_conversion)
+        add("accrual_ratio","Accrual ratio","Cash Flow",accrual_ratio)
+        add("capex","CapEx","Cash Flow",capex,"currency")
+        add("capex_revenue","CapEx/Revenue","Cash Flow",capex_rev)
+        add("capex_ocf","CapEx/Operating CF","Cash Flow",capex_ocf)
+        add("sbc","Stock-based compensation","Cash Flow",sbc,"currency")
+        add("sbc_revenue","SBC/Revenue","Cash Flow",sbc_rev,"percent")
+
+        # Risk
+        add("altman_z","Altman Z-Score","Financial Health / Risk",altman)
+        add("piotroski_f","Piotroski F-Score","Financial Health / Risk",piotroski)
+        add("interest_burden","Interest burden ratio","Financial Health / Risk",interest_burden)
+        add("tax_burden","Tax burden ratio","Financial Health / Risk",tax_burden)
+        add("financial_leverage","Financial leverage ratio","Financial Health / Risk",fin_lev)
+
+        # Per-share
+        add("eps","EPS","Per-share Metrics",eps,"perShare")
+        add("fcf_per_share","FCF per share","Per-share Metrics",fcf_ps,"perShare")
+
+        # optional sector
+        add("rule40_fcf","Rule of 40 (growth + FCF margin)","Optional Sector Metrics",rule40_fcf,"percent")
+        add("rule40_ebitda","Rule of 40 (growth + EBITDA margin)","Optional Sector Metrics",rule40_ebitda,"percent")
+        return metrics
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.ticker_edit = QLineEdit(self.parent_window.current_ticker)
+        self.freq_combo = QComboBox(); self.freq_combo.addItems(["Annual", "Quarterly"])
+        self.theme_combo = QComboBox(); self.theme_combo.addItems(["Dark", "Light"])
+        self.theme_combo.currentTextChanged.connect(self._apply_theme_choice)
+        self.load_btn = QPushButton("Load Financial Dashboard")
+        self.load_btn.clicked.connect(self.load_dashboard)
+        for w in [QLabel("Ticker"), self.ticker_edit, QLabel("Frequency"), self.freq_combo, QLabel("Theme"), self.theme_combo, self.load_btn]:
+            top.addWidget(w)
+        top.addStretch(1)
+        layout.addLayout(top)
+
+        self.summary = QLabel("Select ticker and load dashboard")
+        self.status = QLabel("")
+        layout.addWidget(self.summary)
+        layout.addWidget(self.status)
+
+        self.toolbox = QToolBox()
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.container = QWidget()
+        self.container_layout = QVBoxLayout(self.container)
+        self.container_layout.addWidget(self.toolbox)
+        self.container_layout.addStretch(1)
+        self.scroll.setWidget(self.container)
+        layout.addWidget(self.scroll, 1)
+
+    def _theme(self):
+        self.setStyleSheet(
+            """
+            QDialog, QWidget { background: #0b0f14; color: #d7deea; font-size: 10.5pt; }
+            QLabel { color: #f6a500; font-weight: 600; }
+            QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
+            QPushButton:hover { background: #233247; }
+            QComboBox, QLineEdit, QToolBox, QScrollArea { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            """
+        )
+
+    def _apply_theme_choice(self, choice):
+        if choice == "Light":
+            self.setStyleSheet(
+                """
+                QDialog, QWidget { background: #f4f6fb; color: #111827; font-size: 10.5pt; }
+                QLabel { color: #1f3a8a; font-weight: 600; }
+                QPushButton { background: #ffffff; border: 1px solid #94a3b8; border-radius: 4px; padding: 6px; color: #111827; }
+                QComboBox, QLineEdit, QToolBox, QScrollArea { background: #ffffff; border: 1px solid #cbd5e1; color: #111827; }
+                """
+            )
+        else:
+            self._theme()
+
+    def _clear_toolbox(self):
+        while self.toolbox.count():
+            w = self.toolbox.widget(0)
+            self.toolbox.removeItem(0)
+            w.deleteLater()
+
+    def load_dashboard(self):
+        ticker = self.ticker_edit.text().strip().upper()
+        freq = self.freq_combo.currentText()
+        if not ticker:
+            self.status.setText("Error: ticker is required")
+            return
+        self.status.setText("Loading financial metrics...")
+        self.load_btn.setEnabled(False)
+        QApplication.processEvents()
+        try:
+            fin, bal, cf, info = self._get_frames(ticker, freq)
+            metrics = self._build_metric_entries(fin, bal, cf, info)
+            if not metrics:
+                self.status.setText("Empty state: no financial metrics available")
+                self._clear_toolbox()
+                self.load_btn.setEnabled(True)
+                return
+            grouped = {}
+            for m in metrics:
+                grouped.setdefault(m["category"], []).append(m)
+            order = [
+                "Growth", "Margins", "Profitability / Returns", "Cash Flow", "Liquidity",
+                "Debt / Solvency", "Valuation", "Efficiency", "Financial Health / Risk",
+                "Per-share Metrics", "Optional Sector Metrics",
+            ]
+            self._clear_toolbox()
+            for cat in order:
+                items = grouped.get(cat, [])
+                section = QWidget(); lay = QVBoxLayout(section)
+                for m in items:
+                    card = MetricChartCard(m["title"], m["value_type"], m["series"], m.get("description", ""))
+                    lay.addWidget(card)
+                lay.addStretch(1)
+                self.toolbox.addItem(section, f"{cat} ({len(items)})")
+            self.summary.setText(
+                f"{ticker} | {info.get('longName', ticker)} | Sector: {info.get('sector', 'n/a')} | Freq: {freq}"
+            )
+            self.status.setText("Loaded")
+        except Exception as exc:
+            self.status.setText(f"Error: {exc}")
+        finally:
+            self.load_btn.setEnabled(True)
+
 
 
 class StartupHubWindow(QMainWindow):
@@ -2056,7 +2525,9 @@ class StartupHubWindow(QMainWindow):
         self.open_backtest_btn.clicked.connect(lambda: self.open_from_terminal("backtest"))
         self.open_metrics_btn = QPushButton("Open Metrics & Competitors")
         self.open_metrics_btn.clicked.connect(lambda: self.open_from_terminal("metrics"))
-        for b in [self.open_terminal_btn, self.open_screener_btn, self.open_backtest_btn, self.open_metrics_btn]:
+        self.open_dashboard_btn = QPushButton("Open Financial Dashboard")
+        self.open_dashboard_btn.clicked.connect(lambda: self.open_from_terminal("dashboard"))
+        for b in [self.open_terminal_btn, self.open_screener_btn, self.open_backtest_btn, self.open_metrics_btn, self.open_dashboard_btn]:
             btn_row.addWidget(b)
         layout.addLayout(btn_row)
 
@@ -2113,6 +2584,8 @@ class StartupHubWindow(QMainWindow):
             wnd.open_backtest()
         elif what == "metrics":
             wnd.open_metrics_trends()
+        elif what == "dashboard":
+            wnd.open_financial_dashboard()
 
 
 if __name__ == "__main__":
