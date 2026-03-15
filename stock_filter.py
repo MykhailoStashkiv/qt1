@@ -133,11 +133,11 @@ class FinancialStatementsWindow(QDialog):
 
         self.setStyleSheet(
             """
-            QDialog, QWidget { background: #f4efe2; color: #1e1b16; }
-            QLabel { color: #2f2a22; font-weight: 700; }
-            QComboBox, QPushButton { background: #efe4cc; border: 1px solid #8a7f69; padding: 4px; color: #2b241b; }
-            QTableWidget { background: #fbf7ee; gridline-color: #cabfa8; selection-background-color: #e6dbc3; color: #211d17; }
-            QHeaderView::section { background: #e6dcc7; color: #231f18; border: 1px solid #b7a98e; padding: 4px; }
+            QDialog, QWidget { background: #0b0f14; color: #d7deea; }
+            QLabel { color: #f6a500; font-weight: 700; }
+            QComboBox, QPushButton { background: #1b2635; border: 1px solid #2f4057; padding: 4px; color: #f0f4fb; }
+            QTableWidget { background: #111823; gridline-color: #2f4057; selection-background-color: #233247; color: #e5edf7; }
+            QHeaderView::section { background: #172131; color: #f6a500; border: 1px solid #2f4057; padding: 4px; }
             """
         )
         self.table.setFont(QFont("Courier New", 10))
@@ -148,11 +148,36 @@ class FinancialStatementsWindow(QDialog):
         tk = yfinance.Ticker(self.ticker)
         freq = self.freq_combo.currentText()
         st = self.statement_combo.currentText()
+        q = freq == "Quarterly"
+
+        def safe(fn):
+            try:
+                return fn()
+            except Exception:
+                return pd.DataFrame()
+
         if st == "Income Statement":
-            return tk.financials if freq == "Annual" else tk.quarterly_financials
-        if st == "Balance Sheet":
-            return tk.balance_sheet if freq == "Annual" else tk.quarterly_balance_sheet
-        return tk.cashflow if freq == "Annual" else tk.quarterly_cashflow
+            frame = safe(lambda: tk.get_income_stmt(freq="quarterly" if q else "yearly"))
+            if frame is None or frame.empty:
+                frame = getattr(tk, "quarterly_income_stmt", pd.DataFrame()) if q else getattr(tk, "income_stmt", pd.DataFrame())
+            if frame is None or frame.empty:
+                frame = tk.quarterly_financials if q else tk.financials
+        elif st == "Balance Sheet":
+            frame = safe(lambda: tk.get_balance_sheet(freq="quarterly" if q else "yearly"))
+            if frame is None or frame.empty:
+                frame = tk.quarterly_balance_sheet if q else tk.balance_sheet
+        else:
+            frame = safe(lambda: tk.get_cashflow(freq="quarterly" if q else "yearly"))
+            if frame is None or frame.empty:
+                frame = getattr(tk, "quarterly_cash_flow", pd.DataFrame()) if q else getattr(tk, "cash_flow", pd.DataFrame())
+            if frame is None or frame.empty:
+                frame = tk.quarterly_cashflow if q else tk.cashflow
+
+        if frame is None or frame.empty:
+            return pd.DataFrame()
+        idx_dt = pd.to_datetime(frame.index, errors='coerce')
+        col_dt = pd.to_datetime(frame.columns, errors='coerce')
+        return frame.T if idx_dt.notna().sum() > col_dt.notna().sum() else frame
 
     def load_statement(self):
         try:
@@ -861,7 +886,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         payload = {
             "model": "gpt-4o-mini",
             "messages": [
-                {"role": "system", "content": "You are a trading assistant. Use ONLY app-provided data. Focus on dry numeric values: line coordinates, active indicator values, trend slope and signal behavior. Do not use external market data."},
+                {"role": "system", "content": "You are a trading assistant. Use ONLY app-provided data: technical values and financial reports from the app context. Focus on dry numeric values: line coordinates, active indicators, trend slope, statements and derived metrics. Do not use external market data."},
                 {"role": "user", "content": f"Company context JSON:\n{json.dumps(context, ensure_ascii=False)[:12000]}\n\nQuestion:\n{user_prompt}"},
             ],
             "temperature": 0.2,
@@ -1940,6 +1965,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         votes = self.indicator_votes(df) if not df.empty else {}
         indicator_values = self.indicator_numeric_snapshot(df) if not df.empty else {}
         active_indicators = [k for k, v in self.indicator_state.items() if v]
+        fin_payload = self._build_main_financial_payload()
         valuation_snapshot = {
             "currentPrice": info.get("currentPrice") or info.get("regularMarketPrice"),
             "marketCap": info.get("marketCap"),
@@ -1970,8 +1996,65 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
                 "recommendationKey": info.get("recommendationKey"),
             },
             "valuation_snapshot": valuation_snapshot,
+            "financial_reports": fin_payload,
         }
         return context
+
+    def _build_main_financial_payload(self):
+        try:
+            tk = yfinance.Ticker(self.current_ticker)
+            fin = getattr(tk, "income_stmt", pd.DataFrame())
+            bal = getattr(tk, "balance_sheet", pd.DataFrame())
+            cf = getattr(tk, "cash_flow", pd.DataFrame())
+            if fin is None or fin.empty:
+                fin = tk.financials
+            if bal is None or bal.empty:
+                bal = tk.balance_sheet
+            if cf is None or cf.empty:
+                cf = tk.cashflow
+
+            def normalize(fr):
+                if fr is None or fr.empty:
+                    return pd.DataFrame()
+                idx_dt = pd.to_datetime(fr.index, errors='coerce')
+                col_dt = pd.to_datetime(fr.columns, errors='coerce')
+                return fr.T if idx_dt.notna().sum() > col_dt.notna().sum() else fr
+
+            fin = normalize(fin)
+            bal = normalize(bal)
+            cf = normalize(cf)
+
+            def row(fr, names):
+                if fr is None or fr.empty:
+                    return pd.Series(dtype=float)
+                norm = {"".join(ch for ch in str(i).lower() if ch.isalnum()): i for i in fr.index}
+                for nm in names:
+                    k = nm if nm in fr.index else norm.get("".join(ch for ch in nm.lower() if ch.isalnum()))
+                    if k in fr.index:
+                        s = pd.to_numeric(fr.loc[k], errors='coerce')
+                        s.index = pd.to_datetime(s.index, errors='coerce')
+                        return s.dropna().sort_index()
+                return pd.Series(dtype=float)
+
+            rev = row(fin, ["Total Revenue", "Revenue", "Operating Revenue"])
+            ni = row(fin, ["Net Income", "Net Income Common Stockholders"])
+            ocf = row(cf, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"])
+            capex = row(cf, ["Capital Expenditure", "Capital Expenditures", "Purchase Of Property Plant And Equipment"])
+            fcf = ocf + capex if not ocf.empty and not capex.empty else pd.Series(dtype=float)
+
+            return {
+                "income_statement": self._json_safe(fin.head(15).to_dict()) if not fin.empty else {},
+                "balance_sheet": self._json_safe(bal.head(15).to_dict()) if not bal.empty else {},
+                "cash_flow": self._json_safe(cf.head(15).to_dict()) if not cf.empty else {},
+                "derived": self._json_safe({
+                    "revenue_yoy_pct": float(rev.pct_change().iloc[-1] * 100) if len(rev) > 1 else None,
+                    "net_income_yoy_pct": float(ni.pct_change().iloc[-1] * 100) if len(ni) > 1 else None,
+                    "operating_cf_yoy_pct": float(ocf.pct_change().iloc[-1] * 100) if len(ocf) > 1 else None,
+                    "free_cash_flow_last": float(fcf.iloc[-1]) if len(fcf) else None,
+                }),
+            }
+        except Exception:
+            return {"income_statement": {}, "balance_sheet": {}, "cash_flow": {}, "derived": {}}
 
     def ask_ai_main(self, prompt, output_widget):
         if not prompt:
@@ -2004,7 +2087,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         payload = {
             "model": "gpt-4o-mini",
             "messages": [
-                {"role": "system", "content": "You are a trading assistant. Use ONLY app context. Analyze dry numbers: line coordinates, active indicator numeric values, trend slope and indicator behavior. No external market data."},
+                {"role": "system", "content": "You are a trading assistant. Use ONLY app context: technical indicators, valuation snapshot, and provided financial reports (income statement, balance sheet, cash flow, derived ratios). Base conclusions strictly on these numbers. No external market data."},
                 {"role": "user", "content": f"Context:\n{json.dumps(context, ensure_ascii=False, default=str)[:12000]}\n\nQuestion:\n{prompt}"},
             ],
             "temperature": 0.2,
@@ -2118,6 +2201,8 @@ class MetricChartCard(QWidget):
         self.plot = pg.PlotWidget()
         self.plot.setBackground("#0b111c")
         self.plot.showGrid(x=True, y=True, alpha=0.15)
+        self.plot.setMinimumHeight(240)
+        self.setMinimumHeight(300)
 
         self.title.setToolTip(f"{title}\n\n{description}\n\nFormula: {formula or 'n/a'}")
         lay.addWidget(self.title)
@@ -2216,9 +2301,31 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         self.parent_window = parent
         self.cache = parent.cache
         self.setWindowTitle("Financial Metrics Dashboard")
-        self.resize(1700, 1000)
+        self.resize(1860, 1080)
         self._build_ui()
         self._theme()
+
+    @staticmethod
+    def _norm_name(text):
+        return "".join(ch for ch in str(text).lower() if ch.isalnum())
+
+    @classmethod
+    def _normalize_frame(cls, frame):
+        if frame is None or not isinstance(frame, pd.DataFrame) or frame.empty:
+            return pd.DataFrame()
+        df = frame.copy()
+        idx_dt = pd.to_datetime(df.index, errors='coerce')
+        col_dt = pd.to_datetime(df.columns, errors='coerce')
+        if idx_dt.notna().sum() > col_dt.notna().sum():
+            df = df.T
+        return df
+
+    @staticmethod
+    def _first_non_empty(*frames):
+        for fr in frames:
+            if isinstance(fr, pd.DataFrame) and not fr.empty:
+                return fr
+        return pd.DataFrame()
 
     @staticmethod
     def _safe_div(a, b):
@@ -2227,13 +2334,15 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         except Exception:
             return pd.Series(dtype=float)
 
-    @staticmethod
-    def _to_series(frame, names):
+    @classmethod
+    def _to_series(cls, frame, names):
         if frame is None or frame.empty:
             return pd.Series(dtype=float)
+        index_map = {cls._norm_name(idx): idx for idx in frame.index}
         for nm in names:
-            if nm in frame.index:
-                s = pd.to_numeric(frame.loc[nm], errors="coerce")
+            row_key = nm if nm in frame.index else index_map.get(cls._norm_name(nm))
+            if row_key in frame.index:
+                s = pd.to_numeric(frame.loc[row_key], errors="coerce")
                 s.index = pd.to_datetime(s.index, errors='coerce')
                 s = s.dropna().sort_index()
                 return s
@@ -2242,20 +2351,42 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
     def _get_frames(self, ticker, freq):
         tk = yfinance.Ticker(ticker)
         q = freq == "Quarterly"
-        try:
-            if q:
-                fin = tk.get_income_stmt(freq="quarterly")
-                bal = tk.get_balance_sheet(freq="quarterly")
-                cf = tk.get_cashflow(freq="quarterly")
-            else:
-                fin = tk.get_income_stmt(freq="yearly")
-                bal = tk.get_balance_sheet(freq="yearly")
-                cf = tk.get_cashflow(freq="yearly")
-        except Exception:
-            fin = tk.quarterly_financials if q else tk.financials
-            bal = tk.quarterly_balance_sheet if q else tk.balance_sheet
-            cf = tk.quarterly_cashflow if q else tk.cashflow
-        return fin, bal, cf, tk.info or {}
+        def safe(fn):
+            try:
+                return fn() if callable(fn) else pd.DataFrame()
+            except Exception:
+                return pd.DataFrame()
+        if q:
+            fin = self._first_non_empty(
+                safe(lambda: tk.get_income_stmt(freq="quarterly")),
+                getattr(tk, "quarterly_income_stmt", pd.DataFrame()),
+                tk.quarterly_financials,
+            )
+            bal = self._first_non_empty(
+                safe(lambda: tk.get_balance_sheet(freq="quarterly")),
+                getattr(tk, "quarterly_balance_sheet", pd.DataFrame()),
+            )
+            cf = self._first_non_empty(
+                safe(lambda: tk.get_cashflow(freq="quarterly")),
+                getattr(tk, "quarterly_cash_flow", pd.DataFrame()),
+                tk.quarterly_cashflow,
+            )
+        else:
+            fin = self._first_non_empty(
+                safe(lambda: tk.get_income_stmt(freq="yearly")),
+                getattr(tk, "income_stmt", pd.DataFrame()),
+                tk.financials,
+            )
+            bal = self._first_non_empty(
+                safe(lambda: tk.get_balance_sheet(freq="yearly")),
+                getattr(tk, "balance_sheet", pd.DataFrame()),
+            )
+            cf = self._first_non_empty(
+                safe(lambda: tk.get_cashflow(freq="yearly")),
+                getattr(tk, "cash_flow", pd.DataFrame()),
+                tk.cashflow,
+            )
+        return self._normalize_frame(fin), self._normalize_frame(bal), self._normalize_frame(cf), tk.info or {}
 
     @staticmethod
     def _const_series(value, index):
@@ -2408,18 +2539,18 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         return reg.get(metric_id, {"displayName": metric_id, "category": "Growth", "valueType": "ratio", "description": "", "formula": ""})
 
     def _build_metric_entries(self, fin, bal, cf, info, freq):
-        rev = self._to_series(fin, ["Total Revenue", "Revenue"])
+        rev = self._to_series(fin, ["Total Revenue", "Revenue", "Operating Revenue"])
         gp = self._to_series(fin, ["Gross Profit"])
         op_inc = self._to_series(fin, ["Operating Income"])
         ebitda = self._to_series(fin, ["EBITDA"])
         ebit = self._to_series(fin, ["EBIT"])
-        net_inc = self._to_series(fin, ["Net Income", "Net Income Common Stockholders"])
+        net_inc = self._to_series(fin, ["Net Income", "Net Income Common Stockholders", "Net Income Including Noncontrolling Interests"])
         pretax = self._to_series(fin, ["Pretax Income", "Income Before Tax"])
         tax_exp = self._to_series(fin, ["Tax Provision", "Tax Rate For Calcs"])
 
-        ocf = self._to_series(cf, ["Operating Cash Flow", "Total Cash From Operating Activities"])
+        ocf = self._to_series(cf, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities", "Total Cash From Operating Activities"])
         fcf = self._to_series(cf, ["Free Cash Flow"])
-        capex = self._to_series(cf, ["Capital Expenditure", "Capital Expenditures"])
+        capex = self._to_series(cf, ["Capital Expenditure", "Capital Expenditures", "Purchase Of Property Plant And Equipment"])
         dividends = self._to_series(cf, ["Cash Dividends Paid", "Common Stock Dividend Paid"])
         sbc = self._to_series(cf, ["Stock Based Compensation"])
 
@@ -2434,7 +2565,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         total_debt = self._to_series(bal, ["Total Debt"])
         st_debt = self._to_series(bal, ["Current Debt", "Short Long Term Debt"])
         lt_debt = self._to_series(bal, ["Long Term Debt"])
-        shares = self._to_series(bal, ["Ordinary Shares Number", "Share Issued"])
+        shares = self._to_series(bal, ["Ordinary Shares Number", "Share Issued", "Common Stock Shares Outstanding"])
         retained_earnings = self._to_series(bal, ["Retained Earnings"])
         total_liabilities = self._to_series(bal, ["Total Liabilities Net Minority Interest", "Total Liabilities"])
         intangibles = self._to_series(bal, ["Goodwill And Other Intangible Assets", "Goodwill"])
@@ -2447,7 +2578,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             idx = pd.Index([])
 
         sh = shares.reindex(idx).ffill().bfill() if not shares.empty else self._const_series(info.get("sharesOutstanding"), idx)
-        price = self._const_series(info.get("regularMarketPrice"), idx)
+        price = self._const_series(info.get("regularMarketPrice") or info.get("currentPrice"), idx)
         mcap = self._const_series(info.get("marketCap"), idx)
         ev = self._const_series(info.get("enterpriseValue"), idx)
 
@@ -2667,7 +2798,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         self.metrics_splitter.addWidget(summary_top)
         self.metrics_splitter.addWidget(self.scroll)
         self.metrics_splitter.setChildrenCollapsible(False)
-        self.metrics_splitter.setSizes([400, 600])
+        self.metrics_splitter.setSizes([300, 780])
         metrics_layout.addWidget(self.metrics_splitter, 1)
 
         valuation_tab = QWidget(); valuation_layout = QVBoxLayout(valuation_tab)
@@ -2719,6 +2850,9 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
             QPushButton:hover { background: #233247; }
             QComboBox, QLineEdit, QToolBox, QScrollArea, QTextBrowser, QCheckBox { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            QTabWidget::pane { border: 1px solid #2f4057; top: -1px; }
+            QTabBar::tab { background: #152233; color: #cdd8e8; padding: 8px 14px; border: 1px solid #2f4057; }
+            QTabBar::tab:selected { background: #243851; color: #ffffff; }
             """
         )
 
@@ -2739,7 +2873,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         super().resizeEvent(event)
         if hasattr(self, "metrics_splitter"):
             total = max(self.metrics_splitter.height(), 1)
-            top = int(total * 0.40)
+            top = int(total * 0.30)
             self.metrics_splitter.setSizes([top, total - top])
 
     def _clear_toolbox(self):
