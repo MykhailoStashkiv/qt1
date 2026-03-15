@@ -1,1943 +1,1749 @@
 import os
 import sys
-from glb import *
+import time
+import json
+from datetime import datetime
+from urllib import request, error
 
-import pandas as pd
-from PyQt5.QtWidgets import QApplication, QMainWindow
-from config import Config
-from MainWindow import *
-import finplot as fplt
-import yfinance
 import numpy as np
-from datetime import date
-from settings_form import Ui_Settings_form
-from base_company import base
+import pandas as pd
+
+os.environ.setdefault("PYQTGRAPH_QT_LIB", "PyQt5")
+import pyqtgraph as pg
+import yfinance
+from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtGui import QColor, QPainter, QPicture
+from PyQt5.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QSpinBox,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextBrowser,
+    QVBoxLayout,
+    QWidget,
+)
+
+from config import Config
+from glb import CFG_FOLDER
+
+INTRADAY_7D = {"1m"}
+INTRADAY_60D = {"2m", "5m", "15m", "30m", "60m", "90m", "1h"}
+DEFAULT_UNIVERSE = [
+    "AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "TSLA", "AMD", "NFLX", "AVGO", "COST", "ADBE", "PEP", "QCOM", "CSCO", "INTC", "CMCSA", "AMGN", "TXN", "INTU", "AMAT", "BKNG", "ISRG", "ADP", "SBUX", "GILD", "MDLZ", "MU", "LRCX", "ADI", "PANW", "SNPS", "KLAC", "CDNS", "MELI", "MRVL", "CRWD", "ABNB", "ASML", "ORLY", "PYPL", "REGN", "VRTX", "MAR", "MNST", "CTAS", "IDXX", "KDP", "CSX", "NXPI", "PCAR", "ROST", "ODFL", "AEP", "EXC", "EA", "XEL", "PAYX", "WBD", "AZN", "BKR", "FTNT", "BIIB", "CPRT", "DLTR", "FANG", "FAST", "GEHC", "HON", "JD", "KHC", "LULU", "MCHP", "MRNA", "ORCL", "PDD", "TEAM", "TTWO", "UAL", "WBA", "ZM", "ZS", "DOCU", "SHOP", "UBER", "LYFT", "SQ", "RBLX", "COIN", "JPM", "BAC", "WFC", "C", "GS", "MS", "V", "MA", "AXP", "BLK", "SCHW", "USB", "PNC", "TFC", "BK", "STT", "AIG", "MET", "PRU", "ALL", "TRV", "CB", "PGR", "UNH", "JNJ", "PFE", "MRK", "ABBV", "LLY", "BMY", "TMO", "DHR", "ABT", "CVS", "CI", "HUM", "ISRG", "SYK", "BSX", "ZTS", "VRTX", "XOM", "CVX", "COP", "EOG", "SLB", "MPC", "PSX", "VLO", "OXY", "KMI", "WMB", "NEE", "DUK", "SO", "D", "AEP", "EXC", "XEL", "SRE", "PCG", "PEG", "ED", "AAL", "DAL", "LUV", "UAL", "RCL", "CCL", "NCLH", "DIS", "CMCSA", "T", "VZ", "TMUS", "KO", "PEP", "MCD", "SBUX", "NKE", "HD", "LOW", "COST", "WMT", "TGT", "AMZN", "EBAY", "ETSY", "MSTR", "RIOT", "MARA", "PLTR", "SNOW", "NET", "DDOG", "MDB", "OKTA", "CRM"
+]
+OPENAI_KEY_FILE = os.path.join(CFG_FOLDER, "openai_api_key.txt")
+BACKTEST_DB_FILE = os.path.join(CFG_FOLDER, "optimized_backtests.json")
+BACKTEST_RESULTS_DIR = os.path.join(CFG_FOLDER, "backtests")
 
 
-
-def price_choise(price_choise_text):
-    price_choise_value = None
-    if price_choise_text == 'Open':
-        price_choise_value = 0
-    elif price_choise_text == 'High':
-        price_choise_value = 1
-    elif price_choise_text == 'Low':
-        price_choise_value = 2
-    elif price_choise_text == 'Close':
-        price_choise_value = 3
-    return price_choise_value
+def ensure_openai_key_file():
+    os.makedirs(CFG_FOLDER, exist_ok=True)
+    if not os.path.exists(OPENAI_KEY_FILE):
+        with open(OPENAI_KEY_FILE, "w", encoding="utf-8") as fh:
+            fh.write("# Put your key after =\n")
+            fh.write("OPENAI_API_KEY=\n")
 
 
-def tendetion_split(points):
-    res = list()
-
-    tmp = list()
-    prev = points[0]
-    direction = ''
-    for curr in points[1:]:
-        tmp.append(prev)
-        if not direction:
-            direction = 'up' if curr > prev else 'down'
-
-        if direction == 'up' and curr < prev or direction == 'down' and curr > prev:
-            direction = (lambda d: 'down' if d == 'up' else 'up')(direction)
-            res.append(tmp)
-            tmp = list()
-            tmp.append(prev)
-
-        prev = curr
-
-    tmp.append(prev)
-    res.append(tmp)
-    return res
-
-
-def find_plus_index(all_list, size):
-    find_plus_index_i = []
-
-    for i in range(len(all_list) - size):
-
-        if all_list[i] < 0:
-            continue
-
-        flag = True
-        for n in range(1, size + 1):
-            if all_list[i + n] > 0:
-                flag = False
-                break
-        if flag:
-            find_plus_index_i.append(i)
-    return find_plus_index_i
-
-    # 2 Функція для перевірки чи всі числа ПІСЛЯ є негативними
-
-
-def if_value_after_is_negative(all_list, plus_value_index_list):
-    # macd_value = self.check_macd()
-    # find_plus_index = self.find_plus_index()
-    marker = True
-    for m in all_list[plus_value_index_list[-1] + 1:]:
-        if m > 0:
-            marker = False
-    return marker
-
-    # 3 Функція перевірки Чи ряд чисел ДО також є позитивним
-    # find_plus_index = self.find_plus_index()
-    # macd_value = self.check_macd()
-    # proof_a_macd_trend_before = self.proof_period_before_macd
-
-
-def if_value_before_is_positive(all_list, plus_value_index_list, proof_before):
-    marker = True
-    n_value = plus_value_index_list[-1]
-    for m in range(proof_before + 1):
-        if all_list[n_value - m] < 0:
-            marker = False
-    return marker
-
-    # 4 Функція пошуку негативного числа після якого ряд чисел позитивний
-    # FIND MINUS INDEX FUNC
-
-
-def find_minus_index(all_list, size):
-    finded_minus_index = []
-    for i in range(len(all_list) - size):
-        if all_list[i] > 0:
-            continue
-
-        flag = True
-        for n in range(1, size + 1):
-            if all_list[i + n] < 0:
-                flag = False
-                break
-        if flag:
-            finded_minus_index.append(i)
-    return finded_minus_index
-
-    #  5 Функція перевірки чи ряд чисел ПІСЛЯ є позитивний
-    # IF VALUE_AFTER_IS_POSITIVE
-    # RETURN MARKER
-
-
-def if_value_after_is_positive(all_list, minus_value_index_list):
-    marker = True
-    for m in all_list[minus_value_index_list[-1] + 1:]:
-        if m < 0:
-            marker = False
-    return marker
-
-    # 6 Функція перевірки чи числа ДО також є негативними
-
-
-def if_value_before_is_negative(all_list, plus_value_index_list, proof_before):
-    marker = True
-    n_n = plus_value_index_list[-1]
-    for m in range(proof_before + 1):
-        if all_list[n_n - m] > 0:
-            marker = False
-    return marker
-
-    #     Де MACD і Signal line?
-
-    # MACD Tendetion
-
-
-def tendention_recognize(tendention_split):
-    tnd = []
-    value = tendention_split
-    for i in value:
-        if i[0] > i[-1]:
-            tnd.append('Down')
-        else:
-            tnd.append('Up')
-    return tnd
-
-
-class SubWindow:
+class CandlestickItem(pg.GraphicsObject):
     def __init__(self):
-        self.form = None
-        self.ui = None
-
-
-class MyWindow(QMainWindow, Ui_MainWindow):
-    def __init__(self, *args, **kwargs):
-        super(MyWindow, self).__init__(*args, **kwargs)
-
-        self.y_price_list = []
-        self.top_line_y = []
-        self.bot_line_y = []
-        self.trend_ratio = None
-        self.bot_line_candles = None
-        self.top_line_candles = None
-        self.when_macd_cross = None
-        self.size = None
-        self.fast = None
-        self.slow = None
-        self.signal = None
-
-        wnd_list = [
-            'setting'
-        ]
-
-        self.subwindows = {}
-        for wnd in wnd_list:
-            self.subwindows[wnd] = SubWindow()
-
-        # Налаштування MACD
-        self.macd_settings = {'1EMA': 26, '2EMA': 12, 'Signal line': 9, 'When MACD cross': 10, 'Proof period MACD': 1,
-                              'Range to last crossing': 1}
-        # Налаштування RSI
-        self.rsi_settings = {'Period': 14, 'Overbought': 70, 'Oversold': 30}
-        # Налаштування для ліній
-        self.line_settings = {'Range between': 1, 'Proof period': 2, 'Resistance candles': 21, 'Support candles': 25,
-                              'Resistance price': 'Close', 'Support price': 'Close'}
-
-        self.clear_companyt_list = []
-        self.signal = []
-
-        # Змінні які активовують функцію, їх перезаписується на True / False
-        self.df = None
-        self.if_use_macd_tendention = None
-        self.if_use_macd_cross = None
-        self.if_use_where_is_macd = None
-        self.if_use_rsi_tendention = None
-        self.if_use_where_is_rsi = None
-        self.if_use_lines = None
-        self.if_use_ema = None
-
-        # Filter mobe
-        self.fm_if_use_macd_tendention = None
-        self.fm_if_use_macd_cross = None
-        self.fm_if_use_where_is_macd = None
-        self.fm_if_use_rsi_tendention = None
-        self.fm_if_use_where_is_rsi = None
-        self.fm_if_use_lines = None
-        self.fm_if_use_ema = None
-        self.fm_if_use_trend_ratio = None
-        self.fm_line_special = []
-
-        # початки ГОЛОВНИХ СИГНАЛІВ!!!!
-        self.main_signal = None
-        self.main_signal_ema = None
-        self.main_signal_rsi = None
-        self.main_signal_lines = None
-        self.main_signal_macd = None
-
-        # КІНЕЦЬ ГОЛОВНІ СИГНАЛИ!!!!
-
-        self.ema200 = None
-        self.proof_period_line = None
-        self.near_line = None
-        self.bottom_new_line_end = None
-        self.bottom_line_end = None
-        self.bottom_line_start = None
-        self.top_new_line_end = None
-        self.top_line_end = None
-        self.top_line_start = None
-        self.proof_period_after_macd = None
-        self.proof_period_before_macd = None
-        self.period_rsi = None
-        self.oversold = None
-        self.overbought = None
-        self.proof = None
-
-        self.price_choise_value_bottom = None
-        self.price_choise_text_bottom = None
-        self.price_choise_value_top = None
-        self.price_choise_text_top = None
-        self.rv_number_candles = None
-        self.rv_price_choise = None
-        self.top_trend_line_use = True
-        self.bottom_trend_line_use = True
-        self.setupUi(self)
-
-        self.pushButton_show_graph.clicked.connect(fplt.close)
-        self.pushButton_show_graph.clicked.connect(self.get_input_setting)
-        self.pushButton_show_graph.clicked.connect(self.show_graf)
-        self.pushButton_show_graph.clicked.connect(fplt.show)
-
-        self.pushButton_add_company.clicked.connect(self.add_to_list)
-        self.pushButton_add_company.clicked.connect(self.create_company_csv)
-        self.pushButton_del_company.clicked.connect(self.del_from_file)
-        self.pushButton_del_company.clicked.connect(self.create_company_csv)
-        self.pushButton_buy.clicked.connect(self.journal_trade)
-
-        self.pushButton_cycle.clicked.connect(self.get_input_setting)
-        self.pushButton_cycle.clicked.connect(self.call_cycle_or_filter_func)
-        # self.pushButton_cycle.clicked.connect(self.filter_mod)
-        self.pushButton_settings.clicked.connect(self.open_settings_window)
-
-        # If you use MACD
-        self.checkBox_where_is_macd.stateChanged.connect(self.if_you_use_function_func)
-        self.checkBox_macd_cross.stateChanged.connect(self.if_you_use_function_func)
-        self.checkBox_macd_tendention.stateChanged.connect(self.if_you_use_function_func)
-        # If you use RSI
-        self.checkBox_where_is_rsi.stateChanged.connect(self.if_you_use_function_func)
-        self.checkBox_rsi_value_tendention.stateChanged.connect(self.if_you_use_function_func)
-        # If you use LINES
-        self.checkBox_line.stateChanged.connect(self.if_you_use_function_func)
-        # If you use EMA
-        self.checkBox_trend_direction.stateChanged.connect(self.if_you_use_function_func)
-
-        # Filter mod
-        self.checkBox_fm_ema.stateChanged.connect(self.fm_if_you_use_func)
-        self.checkBox_fm_where_is_macd.stateChanged.connect(self.fm_if_you_use_func)
-        self.checkBox_fm_macd_cross.stateChanged.connect(self.fm_if_you_use_func)
-        self.checkBox_fm_macd_value_rising_or_faling.stateChanged.connect(self.fm_if_you_use_func)
-        self.checkBox_fm_where_is_rsi.stateChanged.connect(self.fm_if_you_use_func)
-        self.checkBox_fm_rsi_value_rising_or_faling.stateChanged.connect(self.fm_if_you_use_func)
-        self.checkBox_fm_lines.stateChanged.connect(self.fm_if_you_use_func)
-        self.checkBox_fm_mtrend_ratio.stateChanged.connect(self.fm_if_you_use_func)
-
-        # Choise mod
-        self.radioButton_filter_mod.clicked.connect(self.choise_mod)
-        self.radioButton_all_value_mod.clicked.connect(self.choise_mod)
-
-        self.comboBox_data_base.currentTextChanged.connect(self.satlabel_data_base)
-
-        self.config = Config()
-
-        valid_period = ['y', 'mo', 'd', 'm']
-        for i in valid_period:
-            self.comboBox_period.addItem(i)
-
-        valid_interval = ['1m', '2m', '5m', '15m', '30m', '60m', '90m', '1h', '1d', '5d', '1wk', '1mo', '3mo']
-        for i in valid_interval:
-            self.comboBox_interval.addItem(i)
-
-        self.comboBox_interval.setCurrentText('1d')
-
-        for i in self.config.favorite_company_list:
-            self.comboBox_favorite_company.addItem(i)
-
-        trend_direction_cb_list = ['Up', 'Down']
-        where_macd_cb_list = ['MACD overbought', 'MACD oversold']
-        macd_cross_cb_list = ['Cross up', 'Cross down']
-        macd_value_fall_or_ris_cb_list = ['MACD value falling', 'MACD value rissing']
-        where_rsi_cb_list = ['RSI overbought', 'RSI oversold']
-        value_rsi_cb_list = ['Value RSI falling', 'Value RSI rising']
-        lines_cb_list = ['The price is in the corridor', 'The price is above the resistance line',
-                         'The price is below the support line', 'The price is approaching the resistance line',
-                         'The price is approaching the support line',
-                         'Bounce from the resistance line',
-                         'Bounce from the support line',
-                         'Fake breakdown resistance line', 'Fake breakdown support line']
-
-        data_base = ['Nasdaq', 'NYSE', 'S&P 500', 'Crypto', 'My list', 'Forex']
-
-        for i in data_base:
-            self.comboBox_data_base.addItem(i)
-
-        for i in trend_direction_cb_list:
-            self.comboBox_fm_ema_signal.addItem(i)
-
-        for i in where_macd_cb_list:
-            self.comboBox_fm_where_is_macd.addItem(i)
-
-        for i in macd_cross_cb_list:
-            self.comboBox_fm_macd_cross.addItem(i)
-
-        for i in macd_value_fall_or_ris_cb_list:
-            self.comboBox_fm_macd_tendention.addItem(i)
-
-        for i in where_rsi_cb_list:
-            self.comboBox_fm_where_is_rsi.addItem(i)
-
-        for i in value_rsi_cb_list:
-            self.comboBox_fm_rsi_tendention.addItem(i)
-
-        for i in lines_cb_list:
-            self.comboBox_fm_lines.addItem(i)
-
-        self.lineEdit_ticker_name.setText(self.config.favorite_company_name)
-        self.comboBox_favorite_company.setCurrentText(self.config.favorite_company_name)
-        self.spinBox_period.setValue(self.config.period_value)
-        self.comboBox_period.setCurrentText(self.config.interval_text)
-        self.comboBox_interval.setCurrentText(self.config.interval)
-        self.comboBox_favorite_company.currentTextChanged.connect(self.show_info)
-
-        def save_cfg():
-            self.config.favorite_company_name = self.lineEdit_ticker_name.text()
-            self.config.period_value = self.spinBox_period.value()
-            self.config.interval_text = self.comboBox_period.currentText()
-            self.config.interval = self.comboBox_interval.currentText()
-            # self.checkBox_relative_value.setChecked(False)
-            self.config.update()
-
-        self.spinBox_period.valueChanged.connect(save_cfg)
-        self.comboBox_period.currentIndexChanged.connect(save_cfg)
-        self.comboBox_interval.currentTextChanged.connect(save_cfg)
-        self.comboBox_favorite_company.currentTextChanged.connect(save_cfg)
-
-        self.company_name = self.comboBox_favorite_company.currentText()
-        self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
-        self.get_interval = self.comboBox_interval.currentText()
-        # self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
-        # self.df_test = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
-
-        self.if_you_use_function_func()
-        self.fm_if_you_use_func()
-
-    def show_info(self):
-        self.get_input_setting()
-        self.main_macd_func(self.fast, self.slow, self.signal)
-        self.check_rsi()
-        self.main_rsi_func()
-        self.main_line_func()
-        self.main_ema_func()
-        self.main_signal_func()
-
-    def create_company_csv(self):
-        my_list = []
-        company_list = self.config.favorite_company_list
-        for i in company_list:
-            d = dict(Symbol=i, Company_Name='None')
-            my_list.append(d)
-        df = pd.DataFrame(my_list)
-        df.to_csv(f'{CFG_FOLDER}company_list.csv')
-
-    def satlabel_data_base(self):
-        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
-        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
-        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
-        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
-        forex_base = pd.read_csv(f'{CFG_FOLDER}forex.csv')
-        nasdaq = len(nasdaq_base['Symbol'])
-        nyse = len(nyse_base['Symbol'])
-        sp500 = len(sp500['Symbol'])
-        crypto = len(crypto['Symbol'])
-        forex = len(forex_base['Symbol'])
-        my = len(my_list['Symbol'])
-
-        if self.comboBox_data_base.currentText() == 'Nasdaq':
-            self.label_data_base.setText(f'Data Base Nasdaq: {nasdaq} items')
-        if self.comboBox_data_base.currentText() == 'NYSE':
-            self.label_data_base.setText(f'Data Base NYSE: {nyse} items')
-        if self.comboBox_data_base.currentText() == 'My list':
-            self.label_data_base.setText(f'Data Base My list: {my} items')
-        if self.comboBox_data_base.currentText() == 'S&P 500':
-            self.label_data_base.setText(f'Data Base S&P 500: {sp500} items')
-        if self.comboBox_data_base.currentText() == 'Crypto':
-            self.label_data_base.setText(f'Data Base Crypto: {crypto} items')
-        if self.comboBox_data_base.currentText() == 'Forex':
-            self.label_data_base.setText(f'Data Base Forex: {forex} items')
-
-    def choise_mod(self):
-        if self.radioButton_all_value_mod.isChecked():
-            self.checkBox_fm_mtrend_ratio.setChecked(False)
-            self.checkBox_fm_ema.setChecked(False)
-            self.checkBox_fm_where_is_macd.setChecked(False)
-            self.checkBox_fm_macd_cross.setChecked(False)
-            self.checkBox_fm_macd_value_rising_or_faling.setChecked(False)
-            self.checkBox_fm_where_is_rsi.setChecked(False)
-            self.checkBox_fm_rsi_value_rising_or_faling.setChecked(False)
-            self.checkBox_fm_lines.setChecked(False)
-            self.groupBox_6.setEnabled(True)
-            self.groupBox_2.setEnabled(False)
-            self.checkBox_trend_direction.setChecked(True)
-            self.checkBox_where_is_macd.setChecked(True)
-            self.checkBox_macd_cross.setChecked(True)
-            self.checkBox_macd_tendention.setChecked(True)
-            self.checkBox_where_is_rsi.setChecked(True)
-            self.checkBox_rsi_value_tendention.setChecked(True)
-            self.checkBox_line.setChecked(True)
-            self.label_trend_ratio_ansver.setEnabled(True)
-            self.label_trend_ratio_question.setEnabled(True)
-
-        if self.radioButton_filter_mod.isChecked():
-            self.checkBox_trend_direction.setChecked(False)
-            self.checkBox_where_is_macd.setChecked(False)
-            self.checkBox_macd_cross.setChecked(False)
-            self.checkBox_macd_tendention.setChecked(False)
-            self.checkBox_where_is_rsi.setChecked(False)
-            self.checkBox_rsi_value_tendention.setChecked(False)
-            self.checkBox_line.setChecked(False)
-            self.groupBox_2.setEnabled(True)
-            self.groupBox_6.setEnabled(False)
-            self.label_trend_ratio_ansver.setEnabled(False)
-            self.label_trend_ratio_question.setEnabled(False)
-
-            self.checkBox_fm_mtrend_ratio.setChecked(True)
-            self.checkBox_fm_ema.setChecked(True)
-            self.checkBox_fm_where_is_macd.setChecked(True)
-            self.checkBox_fm_macd_cross.setChecked(True)
-            self.checkBox_fm_macd_value_rising_or_faling.setChecked(True)
-            self.checkBox_fm_where_is_rsi.setChecked(True)
-            self.checkBox_fm_rsi_value_rising_or_faling.setChecked(True)
-            self.checkBox_fm_lines.setChecked(True)
-
-    def cycle_mod(self):
-        tiker_name = []
-        trend_ratio = []
-        price = []
-        today = []
-        trend_direction = []
-        where_macd = []
-        macd_cross = []
-        macd_tendention = []
-        where_rsi = []
-        rsi_tendention = []
-        line = []
-        cn = []
-        fast = []
-        slow = []
-        signal = []
-        total_result = []
-        win_rate = []
-        return_rate = []
-
-        user_choise = self.comboBox_data_base.currentText()
-
-        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
-        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
-        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
-        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
-        forex_base = pd.read_csv(f'{CFG_FOLDER}forex.csv')
-
-
-
-        if user_choise == 'Forex':
-            choise = forex_base
-
-        elif user_choise == 'Nasdaq':
-            choise = nasdaq_base
-
-        elif user_choise == 'NYSE':
-            choise = nyse_base
-
-        elif user_choise == 'S&P 500':
-            choise = sp500
-
-        elif user_choise == 'My list':
-            choise = my_list
-
-        elif user_choise == 'Crypto':
-            choise = crypto
-        else:
-            raise ValueError
-
-        # company_list = ['AAPL', 'MSFT', 'GOOG', 'GOOGL', 'AMZN', 'TSLA', 'NVDA', 'META', 'PEP', 'GEN', 'ASML', 'COST',
-        #                 'AVGO', 'AZN', 'CSCO', 'TMUS', 'TXN', 'ADBE', 'CMCSA', 'AMGN', 'HON', 'QCOM', 'NFLX', 'AMD',
-        #                 'INTC',
-        #                 'SBUX', 'SNY', 'INTU', 'ADP', 'GILD', 'ISRG', 'AMAT', 'PYPL', 'MDLZ', 'ADI', 'PDD', 'JD',
-        #                 'VRTX', 'REGN',
-        #                 'CHTR', 'BKNG', 'MRNA', 'CSX', 'FISV', 'MU', 'CME', 'LRCX', 'EQIX', 'ATVI', 'ABNB', 'PFE', 'KO',
-        #                 'MRK',
-        #                 'NVO', 'PEP', 'GEN', 'ASML', 'COST', 'ORCL', 'AVGO', 'TMO', 'BABA', 'AZN', 'SHEL', 'TM', 'MCD',
-        #                 'CSCO',
-        #                 'DHR', 'NVS', 'TMUS', 'ACN', 'ABT', 'WFC', 'DIS', 'LIN']
-
-        # print(df_other_list['Symbol'][1])
-
-        def cycle_func(data):
-            if 'Win Rate' not in data.columns:
-                print('Відсутня колонка Win Rate!')
-                return
-
-            total_size = len(data['Symbol'])
-
-            for i in range(total_size):
-                print('отримання данних', data['Symbol'][i])
-                x = 100 * i / total_size
-                x = round(x, 2)
-                print(f'Виконано: {x} %')
-                self.df = yfinance.download(data['Symbol'][i], period=self.get_period, interval=self.get_interval)
-                if not len(self.df):
-                    continue
-                try:
-                    fast_csv = (data['Fast'][i])
-                    # fast_csv = 12
-                    slow_csv = (data['Slow'][i])
-                    # slow_csv = 26
-                    signal_csv = (data['Signal'][i])
-                    # signal_csv = 9
-
-                    wr = (data['Win Rate'][i])
-                    rr = (data['Return'][i])
-
-                    print(data['Symbol'][i], 'ok')
-
-                    # print(self.fast)
-                    # print(self.slow)
-                    # print(self.signal)
-                    print('FAST', fast_csv)
-                    print('SLOW', slow_csv)
-                    print('SIGNAL', signal_csv)
-
-                    macd_func = self.main_macd_func(fast_csv, slow_csv, signal_csv)
-
-                    self.main_ema_func()
-                    self.main_rsi_func()
-                    self.main_line_func()
-
-                    today.append(str(date.today()))
-                    tiker_name.append(data['Symbol'][i])
-                    price.append(self.df['Close'][-1])
-                    trend_direction.append(self.main_ema_func()[0])
-                    trend_ratio.append(self.trend_ratio)
-
-                    where_macd.append(macd_func[0])
-                    macd_cross.append(macd_func[1])
-                    macd_tendention.append(macd_func[2])
-
-                    rsi_tendention.append(self.main_rsi_func()[1])
-                    where_rsi.append(self.main_rsi_func()[0])
-
-                    line.append(self.label_lines_ansver.text())
-                    cn.append(data['Symbol'][i])
-                    fast.append(fast_csv)
-                    slow.append(slow_csv)
-                    signal.append(signal_csv)
-                    win_rate.append(wr)
-                    return_rate.append(rr)
-                except:
-                    print(f'Проблема при обробці тікеру {data["Symbol"][i]}')
-
-        cycle_func(choise)
+        super().__init__()
+        self._data = []
+        self._picture = None
+
+    def set_data(self, data):
+        self._data = data
+        self._build_picture()
+        self.update()
+
+    def _build_picture(self):
+        self._picture = QPicture()
+        painter = QPainter(self._picture)
+        width = 0.35
+        for x, o, h, l, c in self._data:
+            color = QColor("#00d1b2") if c >= o else QColor("#ff4d5a")
+            painter.setPen(pg.mkPen(color, width=1))
+            painter.drawLine(pg.QtCore.QPointF(x, l), pg.QtCore.QPointF(x, h))
+            top = c if c >= o else o
+            bottom = o if c >= o else c
+            painter.setBrush(pg.mkBrush(color))
+            painter.drawRect(pg.QtCore.QRectF(x - width, bottom, width * 2, max(top - bottom, 0.0001)))
+        painter.end()
+
+    def paint(self, painter, *args):
+        if self._picture:
+            painter.drawPicture(0, 0, self._picture)
+
+    def boundingRect(self):
+        if not self._data:
+            return pg.QtCore.QRectF()
+        xs = [row[0] for row in self._data]
+        lows = [row[3] for row in self._data]
+        highs = [row[2] for row in self._data]
+        return pg.QtCore.QRectF(min(xs) - 1, min(lows), max(xs) - min(xs) + 2, max(highs) - min(lows))
+
+
+class FinancialStatementsWindow(QDialog):
+    def __init__(self, parent, ticker):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.ticker = ticker
+        self.setWindowTitle(f"{ticker} financial statements")
+        self.resize(1200, 700)
+
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+
+        self.freq_combo = QComboBox()
+        self.freq_combo.addItems(["Annual", "Quarterly"])
+        self.statement_combo = QComboBox()
+        self.statement_combo.addItems(["Income Statement", "Balance Sheet", "Cash Flow"])
+        self.load_btn = QPushButton("Load")
+        self.load_btn.clicked.connect(self.load_statement)
+        self.export_btn = QPushButton("Export CSV")
+        self.export_btn.clicked.connect(self.export_statement)
+
+        for w in [QLabel("Frequency"), self.freq_combo, QLabel("Statement"), self.statement_combo, self.load_btn, self.export_btn]:
+            top.addWidget(w)
+        top.addStretch(1)
+        layout.addLayout(top)
+
+        self.table = QTableWidget(0, 0)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        layout.addWidget(self.table)
+        self.current_df = pd.DataFrame()
+
+        self.load_statement()
+
+    def get_statement_df(self):
+        tk = yfinance.Ticker(self.ticker)
+        freq = self.freq_combo.currentText()
+        st = self.statement_combo.currentText()
+        if st == "Income Statement":
+            return tk.financials if freq == "Annual" else tk.quarterly_financials
+        if st == "Balance Sheet":
+            return tk.balance_sheet if freq == "Annual" else tk.quarterly_balance_sheet
+        return tk.cashflow if freq == "Annual" else tk.quarterly_cashflow
+
+    def load_statement(self):
         try:
-            os.remove(f'{CFG_FOLDER}all_value_mod.csv')
-        except FileNotFoundError or PermissionError:
+            df = self.get_statement_df()
+        except Exception:
+            df = pd.DataFrame()
+
+        if df is None or df.empty:
+            self.current_df = pd.DataFrame({"info": ["No data available"]})
+        else:
+            self.current_df = df.copy()
+        self.render_table(self.current_df)
+
+    def render_table(self, df):
+        frame = df.reset_index().rename(columns={"index": "Metric"})
+        frame.columns = [str(c) for c in frame.columns]
+        self.table.setRowCount(len(frame))
+        self.table.setColumnCount(len(frame.columns))
+        self.table.setHorizontalHeaderLabels(list(frame.columns))
+        for r in range(len(frame)):
+            for c in range(len(frame.columns)):
+                self.table.setItem(r, c, QTableWidgetItem(str(frame.iat[r, c])))
+
+    def export_statement(self):
+        os.makedirs(CFG_FOLDER, exist_ok=True)
+        name = self.statement_combo.currentText().replace(" ", "_").lower()
+        freq = self.freq_combo.currentText().lower()
+        default_path = os.path.join(CFG_FOLDER, f"{self.ticker}_{name}_{freq}.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "Export statement", default_path, "CSV (*.csv)")
+        if not path:
+            return
+        self.current_df.to_csv(path)
+        QMessageBox.information(self, "Saved", f"Saved to:\n{path}")
+
+
+class MarketDataMixin:
+    def normalize_request(self, period: str, interval: str):
+        days = self.period_to_days(period)
+        if interval in INTRADAY_7D and days > 7:
+            return "7d", interval
+        if interval in INTRADAY_60D and days > 60:
+            return "60d", interval
+        return period, interval
+
+    @staticmethod
+    def period_to_days(period: str) -> int:
+        num = int("".join(ch for ch in period if ch.isdigit()) or "0")
+        unit = "".join(ch for ch in period if ch.isalpha()).lower()
+        if unit == "d":
+            return num
+        if unit == "wk":
+            return num * 7
+        if unit == "mo":
+            return num * 30
+        if unit == "y":
+            return num * 365
+        return num
+
+    def fetch_market_data(self, ticker, period, interval, force_refresh=False):
+        period, interval = self.normalize_request(period, interval)
+        key = (ticker, period, interval)
+        now = time.time()
+        ttl = 0 if force_refresh else 180
+        if key in self.cache and now - self.cache[key][0] <= ttl:
+            return self.cache[key][1].copy()
+
+        try:
+            df = yfinance.download(
+                ticker,
+                period=period,
+                interval=interval,
+                progress=False,
+                auto_adjust=False,
+                group_by="column",
+                threads=False,
+            )
+        except Exception:
+            df = pd.DataFrame()
+
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = df.columns.get_level_values(0)
+        for col in ["Open", "High", "Low", "Close", "Volume"]:
+            if col not in df.columns:
+                df[col] = np.nan
+
+        self.cache[key] = (now, df.copy())
+        return df
+
+    @staticmethod
+    def default_indicator_params():
+        return {
+            "ema_fast": 20,
+            "ema_slow": 50,
+            "sma_fast": 20,
+            "sma_slow": 50,
+            "rsi_period": 14,
+            "rsi_buy": 35,
+            "rsi_sell": 65,
+            "macd_fast": 12,
+            "macd_slow": 26,
+            "macd_signal": 9,
+            "stoch_k": 14,
+            "stoch_d": 3,
+            "atr_period": 14,
+            "adx_period": 14,
+        }
+
+    def merge_indicator_params(self, custom=None):
+        params = self.default_indicator_params()
+        if isinstance(custom, dict):
+            for key, value in custom.items():
+                if key in params:
+                    params[key] = value
+        return params
+
+    @staticmethod
+    def compute_macd(df, fast=12, slow=26, signal=9):
+        macd = df["Close"].ewm(span=fast, adjust=False).mean() - df["Close"].ewm(span=slow, adjust=False).mean()
+        sig = macd.ewm(span=signal, adjust=False).mean()
+        hist = macd - sig
+        return macd, sig, hist
+
+    @staticmethod
+    def compute_rsi(df, period=14):
+        d = df["Close"].diff()
+        gain = d.clip(lower=0)
+        loss = -d.clip(upper=0)
+        avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
+        avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean().replace(0, np.nan)
+        rs = avg_gain / avg_loss
+        return (100 - (100 / (1 + rs))).fillna(50)
+
+    @staticmethod
+    def compute_stochastic(df, k_period=14, d_period=3):
+        low_min = df["Low"].rolling(k_period).min()
+        high_max = df["High"].rolling(k_period).max()
+        k = ((df["Close"] - low_min) / (high_max - low_min).replace(0, np.nan) * 100).fillna(50)
+        d = k.rolling(d_period).mean().fillna(50)
+        return k, d
+
+    @staticmethod
+    def compute_atr(df, period=14):
+        prev_close = df["Close"].shift(1)
+        tr = pd.concat([
+            (df["High"] - df["Low"]).abs(),
+            (df["High"] - prev_close).abs(),
+            (df["Low"] - prev_close).abs(),
+        ], axis=1).max(axis=1)
+        return tr.ewm(alpha=1 / period, min_periods=period, adjust=False).mean().bfill()
+
+    def compute_adx(self, df, period=14):
+        high = df["High"]
+        low = df["Low"]
+        up_move = high.diff()
+        down_move = -low.diff()
+        plus_dm = np.where((up_move > down_move) & (up_move > 0), up_move, 0.0)
+        minus_dm = np.where((down_move > up_move) & (down_move > 0), down_move, 0.0)
+        atr = self.compute_atr(df, period=period).replace(0, np.nan)
+        plus_di = pd.Series(plus_dm, index=df.index).ewm(alpha=1 / period, adjust=False).mean() / atr * 100
+        minus_di = pd.Series(minus_dm, index=df.index).ewm(alpha=1 / period, adjust=False).mean() / atr * 100
+        dx = ((plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan) * 100).fillna(0)
+        adx = dx.ewm(alpha=1 / period, adjust=False).mean().fillna(20)
+        return adx, plus_di.fillna(0), minus_di.fillna(0)
+
+    def line_signal(self, df):
+        if len(df) < 90:
+            return "NEUTRAL"
+
+        hh = df["High"].tail(80).max()
+        ll = df["Low"].tail(80).min()
+        near = (hh - ll) * 0.015
+        prev_close = df["Close"].iloc[-2]
+        close = df["Close"].iloc[-1]
+        high = df["High"].iloc[-1]
+        low = df["Low"].iloc[-1]
+
+        # bounce support / resistance
+        if low <= ll + near and close > prev_close:
+            return "BOUNCE_SUPPORT_BUY"
+        if high >= hh - near and close < prev_close:
+            return "BOUNCE_RESIST_SELL"
+
+        # breakout
+        if close > hh + near:
+            return "BREAKOUT_BUY"
+        if close < ll - near:
+            return "BREAKDOWN_SELL"
+
+        # fake breakout
+        if high > hh + near and close < hh:
+            return "FAKE_BREAKOUT_SELL"
+        if low < ll - near and close > ll:
+            return "FAKE_BREAKDOWN_BUY"
+
+        return "NEUTRAL"
+
+    def indicator_votes(self, df, params=None):
+        if df.empty:
+            return {}
+        p = self.merge_indicator_params(params)
+        close = df["Close"].iloc[-1]
+        ema_fast = df["Close"].ewm(span=max(2, int(p["ema_fast"]))).mean().iloc[-1]
+        ema_slow = df["Close"].ewm(span=max(3, int(p["ema_slow"]))).mean().iloc[-1]
+        sma_fast = df["Close"].rolling(max(2, int(p["sma_fast"]))).mean().iloc[-1] if len(df) >= int(p["sma_fast"]) else np.nan
+        sma_slow = df["Close"].rolling(max(3, int(p["sma_slow"]))).mean().iloc[-1] if len(df) >= int(p["sma_slow"]) else np.nan
+        rsi = self.compute_rsi(df, period=max(2, int(p["rsi_period"]))).iloc[-1] if len(df) > 20 else np.nan
+        macd, sig, _ = self.compute_macd(df, fast=max(2, int(p["macd_fast"])), slow=max(3, int(p["macd_slow"])), signal=max(2, int(p["macd_signal"])))
+        stoch_k, stoch_d = self.compute_stochastic(df, k_period=max(3, int(p["stoch_k"])), d_period=max(2, int(p["stoch_d"])))
+        atr = self.compute_atr(df, period=max(2, int(p["atr_period"])))
+        adx, plus_di, minus_di = self.compute_adx(df, period=max(2, int(p["adx_period"])))
+        atr_pct = (atr.iloc[-1] / close * 100) if close and not np.isnan(atr.iloc[-1]) else np.nan
+
+        votes = {
+            "EMA20": "BUY" if close > ema_fast else "SELL",
+            "EMA50": "BUY" if close > ema_slow else "SELL",
+            "SMA20": "BUY" if not np.isnan(sma_fast) and close > sma_fast else "SELL",
+            "SMA50": "BUY" if not np.isnan(sma_slow) and close > sma_slow else "SELL",
+            "RSI": "BUY" if not np.isnan(rsi) and rsi < float(p["rsi_buy"]) else "SELL" if not np.isnan(rsi) and rsi > float(p["rsi_sell"]) else "NEUTRAL",
+            "MACD": "BUY" if macd.iloc[-1] > sig.iloc[-1] else "SELL",
+            "STOCH": "BUY" if stoch_k.iloc[-1] < 20 and stoch_k.iloc[-1] > stoch_d.iloc[-1] else "SELL" if stoch_k.iloc[-1] > 80 and stoch_k.iloc[-1] < stoch_d.iloc[-1] else "NEUTRAL",
+            "ATR": "BUY" if not np.isnan(atr_pct) and atr_pct > 1.0 and close > df["Close"].iloc[-2] else "SELL" if not np.isnan(atr_pct) and atr_pct > 1.0 and close < df["Close"].iloc[-2] else "NEUTRAL",
+            "ADX": "BUY" if adx.iloc[-1] > 20 and plus_di.iloc[-1] > minus_di.iloc[-1] else "SELL" if adx.iloc[-1] > 20 and plus_di.iloc[-1] < minus_di.iloc[-1] else "NEUTRAL",
+        }
+        votes["LINE"] = self.line_signal(df)
+        return votes
+
+    def compute_signal(self, df, params=None):
+        votes = self.indicator_votes(df, params=params)
+        if not votes:
+            return "NEUTRAL", ""
+
+        score = 0
+        for value in votes.values():
+            if "BUY" in value:
+                score += 1
+            elif "SELL" in value:
+                score -= 1
+
+        main = "BUY" if score >= 2 else "SELL" if score <= -2 else "NEUTRAL"
+        details = " | ".join([f"{k}:{v}" for k, v in votes.items()])
+        return main, details
+
+    @staticmethod
+    def _annualization_factor(interval):
+        mapping = {"1m": 252 * 390, "5m": 252 * 78, "15m": 252 * 26, "30m": 252 * 13, "1h": 252 * 6.5, "1d": 252, "1wk": 52, "1mo": 12}
+        return mapping.get(interval, 252)
+
+    def evaluate_strategy(self, df, signal_series, interval="1d"):
+        if df.empty or len(df) < 30:
+            return {"Return%": np.nan, "Sharpe": np.nan, "WinRate%": np.nan, "MaxDD%": np.nan, "Risk%": np.nan, "Trades": 0}
+        signal = signal_series.reindex(df.index).fillna(0).astype(float)
+        position = signal.replace(0, np.nan).ffill().fillna(0)
+        ret = df["Close"].pct_change().fillna(0)
+        strategy_ret = ret * position.shift(1).fillna(0)
+        equity = (1 + strategy_ret).cumprod()
+        ann = self._annualization_factor(interval)
+        sharpe = 0.0
+        if strategy_ret.std() > 1e-12:
+            sharpe = float((strategy_ret.mean() / strategy_ret.std()) * np.sqrt(ann))
+        max_dd = float((equity / equity.cummax() - 1).min())
+        wins = int((strategy_ret > 0).sum())
+        active = int((strategy_ret != 0).sum())
+        winrate = (wins / active * 100.0) if active else 0.0
+        trades = int((position.diff().abs() > 0).sum())
+        total_return = float((equity.iloc[-1] - 1) * 100)
+        risk = abs(max_dd) * 100
+        return {
+            "Return%": total_return,
+            "Sharpe": sharpe,
+            "WinRate%": winrate,
+            "MaxDD%": max_dd * 100,
+            "Risk%": risk,
+            "Trades": trades,
+        }
+
+    def build_indicator_signal_series(self, df, indicator, params):
+        c = df["Close"]
+        if indicator == "EMA":
+            fast = c.ewm(span=int(params["ema_fast"]), adjust=False).mean()
+            slow = c.ewm(span=int(params["ema_slow"]), adjust=False).mean()
+            return pd.Series(np.where(fast > slow, 1, -1), index=df.index)
+        if indicator == "SMA":
+            fast = c.rolling(int(params["sma_fast"])).mean()
+            slow = c.rolling(int(params["sma_slow"])).mean()
+            return pd.Series(np.where(fast > slow, 1, -1), index=df.index).fillna(0)
+        if indicator == "RSI":
+            rsi = self.compute_rsi(df, int(params["rsi_period"]))
+            sig = pd.Series(0, index=df.index, dtype=float)
+            sig[rsi < float(params["rsi_buy"])] = 1
+            sig[rsi > float(params["rsi_sell"])] = -1
+            return sig
+        if indicator == "MACD":
+            macd, sig, _ = self.compute_macd(df, int(params["macd_fast"]), int(params["macd_slow"]), int(params["macd_signal"]))
+            return pd.Series(np.where(macd > sig, 1, -1), index=df.index)
+        if indicator == "STOCH":
+            k, d = self.compute_stochastic(df, int(params["stoch_k"]), int(params["stoch_d"]))
+            sig = pd.Series(0, index=df.index, dtype=float)
+            sig[(k < 20) & (k > d)] = 1
+            sig[(k > 80) & (k < d)] = -1
+            return sig
+        if indicator == "ADX":
+            adx, pdi, mdi = self.compute_adx(df, int(params["adx_period"]))
+            sig = pd.Series(0, index=df.index, dtype=float)
+            sig[(adx > 20) & (pdi > mdi)] = 1
+            sig[(adx > 20) & (pdi < mdi)] = -1
+            return sig
+        if indicator == "ATR":
+            atr = self.compute_atr(df, int(params["atr_period"]))
+            ret = df["Close"].pct_change().fillna(0)
+            sig = pd.Series(0, index=df.index, dtype=float)
+            sig[(atr > atr.rolling(20).mean()) & (ret > 0)] = 1
+            sig[(atr > atr.rolling(20).mean()) & (ret < 0)] = -1
+            return sig.fillna(0)
+        return pd.Series(0, index=df.index, dtype=float)
+
+    def load_backtest_db(self):
+        if not os.path.exists(BACKTEST_DB_FILE):
+            return {}
+        try:
+            with open(BACKTEST_DB_FILE, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def save_backtest_db(self, db):
+        os.makedirs(CFG_FOLDER, exist_ok=True)
+        with open(BACKTEST_DB_FILE, "w", encoding="utf-8") as fh:
+            json.dump(db, fh, ensure_ascii=False, indent=2)
+
+    def get_optimized_record(self, ticker, period, interval):
+        db = self.load_backtest_db()
+        return db.get(f"{ticker}|{period}|{interval}")
+
+    def compute_backtest_score(self, metrics, objective):
+        score = (
+            metrics.get("Return%", 0.0) * float(objective.get("w_return", 1.0))
+            + metrics.get("Sharpe", 0.0) * float(objective.get("w_sharpe", 1.0))
+            + metrics.get("WinRate%", 0.0) * float(objective.get("w_winrate", 0.5))
+            - metrics.get("Risk%", 0.0) * float(objective.get("w_risk", 0.7))
+        )
+        constraints_ok = (
+            metrics.get("Return%", -1e9) >= float(objective.get("min_return", -1e9))
+            and metrics.get("Sharpe", -1e9) >= float(objective.get("min_sharpe", -1e9))
+            and metrics.get("WinRate%", -1e9) >= float(objective.get("min_winrate", -1e9))
+            and metrics.get("Risk%", 1e9) <= float(objective.get("max_risk", 1e9))
+        )
+        return score if constraints_ok else -1e12
+
+    def run_backtest_optimization(self, ticker, period, interval, objective):
+        df = self.fetch_market_data(ticker, period, interval, force_refresh=True)
+        if df.empty or len(df) < 120:
+            return [], None
+
+        param_sets = []
+        for f in (8, 12, 20):
+            for s in (21, 34, 50, 80):
+                if f < s:
+                    param_sets.append(("EMA", {"ema_fast": f, "ema_slow": s}))
+        for f in (10, 20, 30):
+            for s in (50, 100, 150):
+                if f < s:
+                    param_sets.append(("SMA", {"sma_fast": f, "sma_slow": s}))
+        for rp in (7, 14, 21):
+            for rb, rs in ((30, 70), (35, 65), (40, 60)):
+                param_sets.append(("RSI", {"rsi_period": rp, "rsi_buy": rb, "rsi_sell": rs}))
+        for mf in (8, 12):
+            for ms in (21, 26, 35):
+                for sg in (7, 9, 12):
+                    if mf < ms:
+                        param_sets.append(("MACD", {"macd_fast": mf, "macd_slow": ms, "macd_signal": sg}))
+        for kp in (9, 14, 21):
+            for dp in (3, 5):
+                if dp < kp:
+                    param_sets.append(("STOCH", {"stoch_k": kp, "stoch_d": dp}))
+        for ap in (10, 14, 21):
+            param_sets.append(("ADX", {"adx_period": ap}))
+            param_sets.append(("ATR", {"atr_period": ap}))
+
+        results = []
+        best = None
+        best_score = -1e18
+        base = self.default_indicator_params()
+        for indicator, override in param_sets:
+            params = dict(base)
+            params.update(override)
+            sig_series = self.build_indicator_signal_series(df, indicator, params)
+            metrics = self.evaluate_strategy(df, sig_series, interval=interval)
+            score = self.compute_backtest_score(metrics, objective)
+            row = {
+                "Ticker": ticker,
+                "Period": period,
+                "Interval": interval,
+                "Indicator": indicator,
+                "Score": score,
+                **metrics,
+                "Params": json.dumps(override, ensure_ascii=False),
+            }
+            results.append(row)
+            if score > best_score:
+                best_score = score
+                best = row
+
+        os.makedirs(BACKTEST_RESULTS_DIR, exist_ok=True)
+        out_path = os.path.join(BACKTEST_RESULTS_DIR, f"{ticker}_{period}_{interval}_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv")
+        pd.DataFrame(results).sort_values("Score", ascending=False).to_csv(out_path, index=False)
+
+        db = self.load_backtest_db()
+        db[f"{ticker}|{period}|{interval}"] = {
+            "best_indicator": best.get("Indicator") if best else None,
+            "best_score": best.get("Score") if best else None,
+            "metrics": {k: best.get(k) for k in ["Return%", "Sharpe", "WinRate%", "MaxDD%", "Risk%", "Trades"]} if best else {},
+            "params": json.loads(best.get("Params")) if best and best.get("Params") else {},
+            "updated_at": datetime.utcnow().isoformat(),
+            "results_file": out_path,
+            "objective": objective,
+        }
+        self.save_backtest_db(db)
+        return results, db[f"{ticker}|{period}|{interval}"]
+
+    def compute_line_entry_points(self, df):
+        if len(df) < 100:
+            return [], []
+
+        buy_points = []
+        sell_points = []
+        for i in range(80, len(df)):
+            chunk = df.iloc[: i + 1]
+            ls = self.line_signal(chunk)
+            price = chunk["Close"].iloc[-1]
+            if "BUY" in ls:
+                buy_points.append((i, price, ls))
+            elif "SELL" in ls:
+                sell_points.append((i, price, ls))
+        return buy_points, sell_points
+
+
+class StockDetailsWindow(QMainWindow, MarketDataMixin):
+    def __init__(self, parent, ticker, period="1y", interval="1d"):
+        super().__init__(parent)
+        self.cache = parent.cache
+        self.ticker = ticker
+        self.period = period
+        self.interval = interval
+        self.setWindowTitle(f"{ticker} | Chart + Company profile")
+        self.resize(1500, 920)
+
+        root = QWidget(); self.setCentralWidget(root)
+        layout = QHBoxLayout(root)
+        split = QSplitter(Qt.Horizontal)
+        layout.addWidget(split)
+
+        left = QWidget(); ll = QVBoxLayout(left)
+        self.chart_widget = pg.GraphicsLayoutWidget(); self.chart_widget.setBackground("#0b111c")
+        ll.addWidget(self.chart_widget)
+
+        right = QWidget(); rl = QVBoxLayout(right)
+        self.profile = QTextBrowser()
+        self.chat_history = QTextBrowser()
+        self.chat_input = QLineEdit()
+        self.chat_send = QPushButton("Ask AI")
+        self.chat_send.clicked.connect(self.ask_ai)
+        self.fs_btn = QPushButton("Open Financial Statements (Annual/Quarterly)")
+        self.fs_btn.clicked.connect(self.open_financial_statements)
+        rl.addWidget(QLabel("Profile")); rl.addWidget(self.profile, 2)
+        rl.addWidget(QLabel("AI chat (company + reports + indicators)")); rl.addWidget(self.chat_history, 2)
+        rl.addWidget(self.chat_input)
+        rl.addWidget(self.chat_send)
+        rl.addWidget(self.fs_btn)
+
+        split.addWidget(left); split.addWidget(right); split.setSizes([1050, 430])
+
+        self._theme()
+        self.load_data()
+
+    def _theme(self):
+        self.setStyleSheet(
+            """
+            QMainWindow, QWidget { background: #0b0f14; color: #d7deea; font-size: 11pt; }
+            QLabel { color: #f6a500; font-weight: 600; }
+            QTextBrowser { background: #111823; border: 1px solid #263445; border-radius: 4px; padding: 6px; }
+            QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 7px; color: #f0f4fb; }
+            QPushButton:hover { background: #233247; }
+            """
+        )
+
+    def load_data(self):
+        df = self.fetch_market_data(self.ticker, self.period, self.interval, force_refresh=True)
+        if not df.empty:
+            self.render_chart(df)
+        self.render_profile()
+
+    def render_chart(self, df):
+        self.chart_widget.clear()
+        df = df.tail(300).copy().reset_index(drop=True)
+        x = np.arange(len(df))
+
+        ax_price = self.chart_widget.addPlot(row=0, col=0); ax_price.showGrid(x=True, y=True, alpha=0.2)
+        candles = CandlestickItem()
+        candles.set_data([(i, float(r.Open), float(r.High), float(r.Low), float(r.Close)) for i, r in df.iterrows()])
+        ax_price.addItem(candles)
+
+        close, high, low, vol = df["Close"], df["High"], df["Low"], df["Volume"].fillna(0)
+        ax_price.plot(x, close.ewm(span=20).mean(), pen=pg.mkPen("#f6a500", width=1.2))
+        ax_price.plot(x, close.ewm(span=50).mean(), pen=pg.mkPen("#4ac6ff", width=1.2))
+
+        # trendline/corridor/range
+        top = high.tail(80).max(); bottom = low.tail(80).min(); mid = (top + bottom) / 2
+        ax_price.addLine(y=top, pen=pg.mkPen("#ff4d5a", width=1.1, style=Qt.DashLine))
+        ax_price.addLine(y=bottom, pen=pg.mkPen("#00d1b2", width=1.1, style=Qt.DashLine))
+        ax_price.addLine(y=mid, pen=pg.mkPen("#9ea9b7", width=1.0, style=Qt.DotLine))
+        slope, intercept = np.polyfit(x[-80:], close.tail(80), 1)
+        ax_price.plot(x, slope * x + intercept, pen=pg.mkPen("#c48bff", width=1.0))
+
+        # entry points from selected indicators/signals
+        buy_pts, sell_pts = self.compute_line_entry_points(df)
+        for x_pos, y_pos, _ in buy_pts:
+            arrow = pg.ArrowItem(pos=(x_pos, y_pos), angle=-90, headLen=12, tailLen=10, brush="#00d1b2", pen=pg.mkPen("#00d1b2"))
+            ax_price.addItem(arrow)
+        for x_pos, y_pos, _ in sell_pts:
+            arrow = pg.ArrowItem(pos=(x_pos, y_pos), angle=90, headLen=12, tailLen=10, brush="#ff4d5a", pen=pg.mkPen("#ff4d5a"))
+            ax_price.addItem(arrow)
+
+        ax_vol = self.chart_widget.addPlot(row=1, col=0); ax_vol.showGrid(x=True, y=True, alpha=0.15)
+        vol_colors = ["#00d1b2" if c >= o else "#ff4d5a" for c, o in zip(df["Close"], df["Open"])]
+        for i, v in enumerate(vol):
+            ax_vol.addItem(pg.BarGraphItem(x=[i], height=[float(v)], width=0.7, brush=vol_colors[i]))
+
+        macd, sig, hist = self.compute_macd(df)
+        ax_macd = self.chart_widget.addPlot(row=2, col=0); ax_macd.showGrid(x=True, y=True, alpha=0.15)
+        ax_macd.plot(x, macd, pen=pg.mkPen("#00b8ff", width=1.1))
+        ax_macd.plot(x, sig, pen=pg.mkPen("#ff8a00", width=1.1))
+        for i, h in enumerate(hist):
+            ax_macd.addItem(pg.BarGraphItem(x=[i], height=[float(h)], width=0.6, brush="#00d1b2" if h >= 0 else "#ff4d5a"))
+
+        rsi = self.compute_rsi(df)
+        ax_rsi = self.chart_widget.addPlot(row=3, col=0); ax_rsi.showGrid(x=True, y=True, alpha=0.15)
+        ax_rsi.plot(x, rsi, pen=pg.mkPen("#9f7fff", width=1.1))
+        ax_rsi.addLine(y=70, pen=pg.mkPen("#ff4d5a", style=Qt.DashLine))
+        ax_rsi.addLine(y=30, pen=pg.mkPen("#00d1b2", style=Qt.DashLine))
+
+        self.chart_widget.ci.layout.setRowStretchFactor(0, 4)
+
+    def render_profile(self):
+        try:
+            info = yfinance.Ticker(self.ticker).info
+        except Exception:
+            info = {}
+
+        lines = [
+            f"Name: {info.get('longName', self.ticker)}",
+            f"Sector: {info.get('sector', 'n/a')}",
+            f"Industry: {info.get('industry', 'n/a')}",
+            f"Country: {info.get('country', 'n/a')}",
+            f"Website: {info.get('website', 'n/a')}",
+            f"MarketCap: {info.get('marketCap', 'n/a')}",
+            f"EnterpriseValue: {info.get('enterpriseValue', 'n/a')}",
+            f"PE / FwdPE: {info.get('trailingPE', 'n/a')} / {info.get('forwardPE', 'n/a')}",
+            f"PB / PS: {info.get('priceToBook', 'n/a')} / {info.get('priceToSalesTrailing12Months', 'n/a')}",
+            f"ROE / ROA: {info.get('returnOnEquity', 'n/a')} / {info.get('returnOnAssets', 'n/a')}",
+            f"Debt/Equity: {info.get('debtToEquity', 'n/a')}",
+            f"Current ratio: {info.get('currentRatio', 'n/a')}",
+            f"Quick ratio: {info.get('quickRatio', 'n/a')}",
+            f"Institutional ownership: {info.get('heldPercentInstitutions', 'n/a')}",
+            f"Recommendation: {info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')} analysts)",
+            "",
+            "Business summary:",
+            info.get('longBusinessSummary', 'No profile data'),
+        ]
+        self.profile.setText("\n".join(map(str, lines)))
+
+    def _read_openai_key(self):
+        env_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if env_key:
+            return env_key
+
+        ensure_openai_key_file()
+        with open(OPENAI_KEY_FILE, "r", encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.upper().startswith("OPENAI_API_KEY") and "=" in line:
+                    value = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    return value
+                if line.startswith("sk-"):
+                    return line
+        return ""
+
+    def _json_safe(self, obj):
+        if isinstance(obj, dict):
+            safe = {}
+            for k, v in obj.items():
+                safe[str(k)] = self._json_safe(v)
+            return safe
+        if isinstance(obj, (list, tuple, set)):
+            return [self._json_safe(x) for x in obj]
+        if isinstance(obj, (np.generic,)):
+            return obj.item()
+        return obj
+
+    def _build_ai_context(self):
+        df = self.fetch_market_data(self.ticker, self.period, self.interval, force_refresh=False)
+        info = {}
+        try:
+            info = yfinance.Ticker(self.ticker).info
+        except Exception:
             pass
 
-        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, cn, f, s, sg, win_r, ret_r in zip(tiker_name, trend_ratio, price, today, trend_direction,
-                                                               where_macd,
-                                                               macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                               line, cn, fast, slow, signal, win_rate, return_rate):
-            temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, cn, f, s, sg, win_r, ret_r]
-            total_result.append(temp)
-
-        df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
-                                                 'Where is MACD', 'MACD Cross', 'MACD Tendention',
-                                                 'Where id RSI', 'RSI Tendention', 'Line', 'Company name', 'Fast',
-                                                 'Slow', 'Signal', 'Win Rate', 'Return'])
-
-        df.to_csv(f'{CFG_FOLDER}all_value_mod.csv')
-        self.textBrowser_all_info.append(f'Information has been updated!')
-
-    def filter_mod(self):
-
-        main_ema_cd_dictionary = {'Up': 'Buy', 'Down': 'Sell'}
-        where_macd_cb_dictionary = {'MACD overbought': 'Sell', 'MACD oversold': 'Buy'}
-        macd_cross_cb_dictionary = {'Cross up': 'Buy', 'Cross down': 'Sell'}
-        macd_tendention_cb_dictionary = {'MACD value falling': 'Sell', 'MACD value rissing': 'Buy'}
-        where_rsi_cb_dictionary = {'RSI overbought': 'Sell', 'RSI oversold': 'Buy'}
-        rsi_tendention_cb_dictionary = {'Value RSI falling': 'Sell', 'Value RSI rising': 'Buy'}
-
-        tiker_name = []
-        price = []
-        trend_direction = []
-        where_macd = []
-        macd_cross = []
-        macd_tendention = []
-        where_rsi = []
-        rsi_tendention = []
-        line = []
-        today = []
-        comp_name = []
-        trend_ratio = []
-        total_result = []
-
-        user_choise = self.comboBox_data_base.currentText()
-
-        nasdaq_base = pd.read_csv(f'{CFG_FOLDER}nasdaq.csv')
-        nyse_base = pd.read_csv(f'{CFG_FOLDER}nyse.csv')
-        sp500 = pd.read_csv(f'{CFG_FOLDER}sp500.csv')
-        crypto = pd.read_csv(f'{CFG_FOLDER}Crypto (OPT Sharp Ratio).csv')
-
-        my_list = pd.read_csv(f'{CFG_FOLDER}company_list.csv')
-
-        if user_choise == 'Nasdaq':
-            choise = nasdaq_base
-        elif user_choise == 'NYSE':
-            choise = nyse_base
-        elif user_choise == 'S&P 500':
-            choise = sp500
-        elif user_choise == 'My list':
-            choise = my_list
-        elif user_choise == 'Crypto':
-            choise = crypto
-        else:
-            raise ValueError
-
-        def filter_func(data):
-            for i in range(len(data['Symbol'])):
-                print(f'отримання данних', data['Symbol'][i])
-                self.df = yfinance.download(data['Symbol'][i], period=self.get_period, interval=self.get_interval)
-                if not len(self.df):
-                    continue
-                try:
-                    test = self.df['Close'][-1] * 2
-                    print(test / 2)
-                    print(data['Symbol'][i], 'ok')
-                    print('************ ', data['Symbol'][i], 'Period: ', self.get_period, 'Interval: ',
-                          self.get_interval,
-                          '************')
-                    self.main_ema_func()
-                    self.main_macd_func(self.fast, self.slow, self.signal)
-                    self.main_rsi_func()
-                    self.main_line_func()
-                    det_errors = 0
-
-                    if self.fm_if_use_trend_ratio == 'True':
-                        if self.trend_ratio > self.spinBox_trend_ratio.value():
-                            det_errors += 1
-
-                    if self.fm_if_use_ema == 'True':
-                        if main_ema_cd_dictionary[self.comboBox_fm_ema_signal.currentText()] != self.main_signal_ema[0]:
-                            det_errors += 1
-
-                    if self.fm_if_use_where_is_macd == 'True':
-                        if where_macd_cb_dictionary[self.comboBox_fm_where_is_macd.currentText()] \
-                                != self.main_signal_macd[0]:
-                            det_errors += 2
-
-                    if self.fm_if_use_macd_cross == 'True':
-                        if macd_cross_cb_dictionary[self.comboBox_fm_macd_cross.currentText()] != \
-                                self.main_signal_macd[1]:
-                            det_errors += 4
-
-                    if self.fm_if_use_macd_tendention == 'True':
-                        if macd_tendention_cb_dictionary[self.comboBox_fm_macd_tendention.currentText()] != \
-                                self.main_signal_macd[2]:
-                            det_errors += 8
-
-                    if self.fm_if_use_where_is_rsi == 'True':
-                        if where_rsi_cb_dictionary[self.comboBox_fm_where_is_rsi.currentText()] != \
-                                self.main_signal_rsi[0]:
-                            det_errors += 16
-
-                    if self.fm_if_use_rsi_tendention == 'True':
-                        if rsi_tendention_cb_dictionary[self.comboBox_fm_rsi_tendention.currentText()] != \
-                                self.main_signal_rsi[1]:
-                            det_errors += 32
-
-                    if self.fm_if_use_lines == 'True':
-                        if self.comboBox_fm_lines.currentText() != self.fm_line_special[0]:
-                            det_errors += 64
-
-                    if det_errors == 0:
-                        print(data['Symbol'][i], 'TRUE за всіми критеріями!')
-                        tiker_name.append(data['Symbol'][i])
-                        price.append(self.df['Close'][-1])
-                        today.append(str(date.today()))
-                        comp_name.append(data['Company_Name'][i])
-
-                        if self.fm_if_use_trend_ratio == 'True':
-                            trend_ratio.append(self.trend_ratio)
-                        else:
-                            trend_ratio.append('False')
-
-                        if self.fm_if_use_ema == 'True':
-                            trend_direction.append(self.comboBox_fm_ema_signal.currentText())
-                        else:
-                            trend_direction.append('False')
-                        if self.fm_if_use_where_is_macd == 'True':
-                            where_macd.append(self.comboBox_fm_where_is_macd.currentText())
-                        else:
-                            where_macd.append('False')
-                        if self.fm_if_use_macd_cross == 'True':
-                            macd_cross.append(self.comboBox_fm_macd_cross.currentText())
-                        else:
-                            macd_cross.append('False')
-                        if self.fm_if_use_macd_tendention == 'True':
-                            macd_tendention.append(self.comboBox_fm_macd_tendention.currentText())
-                        else:
-                            macd_tendention.append('False')
-                        if self.fm_if_use_where_is_rsi == 'True':
-                            where_rsi.append(self.comboBox_fm_where_is_rsi.currentText())
-                        else:
-                            where_rsi.append('False')
-                        if self.fm_if_use_rsi_tendention == 'True':
-                            rsi_tendention.append(self.comboBox_fm_rsi_tendention.currentText())
-                        else:
-                            rsi_tendention.append('False')
-                        if self.fm_if_use_lines == 'True':
-                            line.append(self.comboBox_fm_lines.currentText())
-                        else:
-                            line.append('False')
-
-                    # print(price)
-                    else:
-                        print(f'не підійшли критерії {det_errors}', base[i]["Symbol"])
-                except:
-                    continue
-
-        filter_func(choise)
-
-        os.remove(f'{CFG_FOLDER}filter_mod.csv')
-
-        for tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn in zip(tiker_name, trend_ratio, price, today, trend_direction,
-                                                               where_macd,
-                                                               macd_cross, macd_tendention, where_rsi, rsi_tendention,
-                                                               line, comp_name):
-            temp = [tk, tr, p, t, td, wm, mc, wt, wr, rt, l, kn]
-            total_result.append(temp)
-
-        df = pd.DataFrame(total_result, columns=['Tiker_name', 'Trend ratio', 'Price', 'Today', 'Trend_direction',
-                                                 'Where is MACD', 'MACD Cross', 'MACD Tendention',
-                                                 'Where id RSI', 'RSI Tendention', 'Line', 'Company_name'])
-        df.to_csv(f'{CFG_FOLDER}filter_mod.csv')
-        self.textBrowser_all_info.append(f'Information has been updated!')
-
-    def call_cycle_or_filter_func(self):
-        if self.radioButton_filter_mod.isChecked():
-            self.filter_mod()
-        else:
-            self.cycle_mod()
-
-    def fm_if_you_use_func(self):
-
-        if self.checkBox_fm_mtrend_ratio.isChecked():
-            self.fm_if_use_trend_ratio = 'True'
-            self.spinBox_trend_ratio.setEnabled(True)
-        else:
-            self.fm_if_use_trend_ratio = 'False'
-            self.spinBox_trend_ratio.setEnabled(False)
-
-        if self.checkBox_fm_ema.isChecked():
-            self.fm_if_use_ema = 'True'
-            self.comboBox_fm_ema_signal.setEnabled(True)
-        else:
-            self.fm_if_use_ema = 'False'
-            self.comboBox_fm_ema_signal.setEnabled(False)
-
-        if self.checkBox_fm_where_is_macd.isChecked():
-            self.fm_if_use_where_is_macd = 'True'
-            self.comboBox_fm_where_is_macd.setEnabled(True)
-        else:
-            self.fm_if_use_where_is_macd = 'False'
-            self.comboBox_fm_where_is_macd.setEnabled(False)
-
-        if self.checkBox_fm_macd_cross.isChecked():
-            self.fm_if_use_macd_cross = 'True'
-            self.comboBox_fm_macd_cross.setEnabled(True)
-        else:
-            self.fm_if_use_macd_cross = 'False'
-            self.comboBox_fm_macd_cross.setEnabled(False)
-
-        if self.checkBox_fm_macd_value_rising_or_faling.isChecked():
-            self.fm_if_use_macd_tendention = 'True'
-            self.comboBox_fm_macd_tendention.setEnabled(True)
-        else:
-            self.fm_if_use_macd_tendention = 'False'
-            self.comboBox_fm_macd_tendention.setEnabled(False)
-
-        if self.checkBox_fm_where_is_rsi.isChecked():
-            self.fm_if_use_where_is_rsi = 'True'
-            self.comboBox_fm_where_is_rsi.setEnabled(True)
-        else:
-            self.fm_if_use_where_is_rsi = 'False'
-            self.comboBox_fm_where_is_rsi.setEnabled(False)
-
-        if self.checkBox_fm_rsi_value_rising_or_faling.isChecked():
-            self.fm_if_use_rsi_tendention = 'True'
-            self.comboBox_fm_rsi_tendention.setEnabled(True)
-        else:
-            self.fm_if_use_rsi_tendention = 'False'
-            self.comboBox_fm_rsi_tendention.setEnabled(False)
-
-        if self.checkBox_fm_lines.isChecked():
-            self.fm_if_use_lines = 'True'
-            self.comboBox_fm_lines.setEnabled(True)
-        else:
-            self.fm_if_use_lines = 'False'
-            self.comboBox_fm_lines.setEnabled(False)
-
-    def open_settings_window(self):
-        self.wnd_open_settings()
-
-    def get_company_name_text(self):
-        self.company_name = self.comboBox_favorite_company.currentText()
-        print(self.company_name)
-        return self.company_name
-
-    #    Змінні
-    def get_input_setting(self):
-
-        self.company_name = self.comboBox_favorite_company.currentText()
-
-        self.get_period = str(self.spinBox_period.value()) + self.comboBox_period.currentText()
-        self.get_interval = self.comboBox_interval.currentText()
-
-        # Вибір ціни для верхньої лінії
-        self.price_choise_text_top = self.line_settings['Resistance price']
-        self.price_choise_value_top = price_choise(self.price_choise_text_top)
-        # Вибір ціни для нижньої лінії
-        self.price_choise_text_bottom = self.line_settings['Support price']
-        self.price_choise_value_bottom = price_choise(self.price_choise_text_bottom)
-
-        self.overbought = self.rsi_settings['Overbought']
-        self.oversold = self.rsi_settings['Oversold']
-        self.period_rsi = self.rsi_settings['Period']
-
-        self.proof_period_before_macd = self.macd_settings['Range to last crossing']
-        self.when_macd_cross = self.macd_settings['When MACD cross']
-        self.size = self.macd_settings['Proof period MACD']
-
-        self.slow = self.macd_settings['1EMA']
-        self.fast = self.macd_settings['2EMA']
-        self.signal = self.macd_settings['Signal line']
-
-        self.near_line = self.line_settings['Range between']
-        self.proof_period_line = self.line_settings['Proof period']
-        self.top_line_candles = self.line_settings['Resistance candles']
-        self.bot_line_candles = self.line_settings['Support candles']
-        self.df = yfinance.download(self.company_name, period=self.get_period, interval=self.get_interval)
-
-    def rmax(self):
-        return self.relative_max_func(self.top_line_candles, self.price_choise_value_top)
-
-    def rmin(self):
-        return self.relative_min_func(self.bot_line_candles, self.price_choise_value_bottom)
-
-    def show_log_text(self):
-        print('Changes saved TEST')
-        self.textBrowser_all_info.append('test')
-
-    def add_to_list(self):
-        tiker_name_input = self.lineEdit_ticker_name.text()
-        error_add = 'The item {} already exists'.format(tiker_name_input)
-        success_add = 'The item {} is added'.format(tiker_name_input)
-        if tiker_name_input in self.config.favorite_company_list:
-            self.textBrowser_all_info.append(error_add)
-        else:
-            self.textBrowser_all_info.append(success_add)
-            self.comboBox_favorite_company.addItem(tiker_name_input)
-            self.config.favorite_company_list.append(tiker_name_input)
-            self.config.update()
-
-    def del_from_file(self):
-        selected_items = self.comboBox_favorite_company.currentText()
-        error_del = 'List is empty'
-        success_del = 'The item {} is deleted'.format(selected_items)
-        index_item = self.comboBox_favorite_company.findText(self.comboBox_favorite_company.currentText())
-        if len(self.config.favorite_company_list) <= 0:
-            self.textBrowser_all_info.append(error_del)
-        else:
-            self.textBrowser_all_info.append(success_del)
-            self.comboBox_favorite_company.removeItem(index_item)
-            self.config.favorite_company_list.pop(index_item)
-            self.config.update()
-
-    def relative_max_func(self, size, price_choise_v):
-
-        def get_price_list():
-            max_list = list()
-            list_size = len(self.df.index)
-            for i_max in range(list_size):
-                max_list.append(self.df.values[i_max][price_choise_v])
-            return max_list
-
-        amax = []
-        data = get_price_list()
-        #  Функція для отримання відносних макс
-        for i in range(len(data)):
-            if size <= i < len(data) - size:
-                check_status = True
-                for step in range(1, size + 1):
-                    if data[i] <= data[i + step] or data[i] <= data[i - step]:
-                        check_status = False
-                        break
-                if check_status:
-                    amax.append((i, data[i]))
-        return amax
-
-    # Функція пошуку відносних мінімумів
-
-    def relative_min_func(self, size, price_choise_value):
-
-        def get_price_list():
-            max_list = list()
-            list_size = len(self.df.index)
-            for i_min in range(list_size):
-                max_list.append(self.df.values[i_min][price_choise_value])
-            return max_list
-
-        amin = []
-        data = get_price_list()
-        #  Функція для отримання відносних макс
-        for i in range(len(data)):
-            if size <= i < len(data) - size:
-                check_status = True
-                for step in range(1, size + 1):
-                    if data[i] >= data[i + step] or data[i] >= data[i - step]:
-                        check_status = False
-                        break
-                if check_status:
-                    amin.append((i, data[i]))
-        return amin
-
-    # def ichimoku_cloud(self, data_prices ,period_perevorot, period_standart, period_verh_line_2):
-    #
-    #     perevorot = (max(data_prices.Close[-period_perevorot:])) - (min(data_prices.Close[-period_perevorot:])) / 2
-    #
-    #     standart = (max(data_prices.Close[-period_standart:])) - min(data_prices.Close[-period_standart:])
-    #     late_line = data_prices.Close[-1]
-    #     Запізнююча лінія наноситься на графік на 26 періодів назад
-        # verh_line = perevorot + standart / 2
-        # Верхня ліня наноситься на графік на 26 періодів вперед
-        # verh_line_2 = (max(data_prices.Close[-period_verh_line_2:])) - (min(data_prices.Close[-period_verh_line_2:])) / 2
-        # Верхня лінія 2 наноситься на 26 періодів веред
-        # plot price and volume
-        # print(df.Close[-period_perevorot:])
-        # return perevorot, standart, late_line, verh_line, verh_line_2
-
-    # Функція додавання лінії на графік
-    def show_graf(self):
-        
-        one_ema = self.fast
-        two_ema = self.slow
-        signal_line = self.signal
-
-        temp_test = 1
-        ax, ax2, axv = fplt.create_plot(self.company_name, rows=3)
-        macd = self.df.Close.ewm(span=one_ema).mean() - self.df.Close.ewm(span=two_ema).mean()
-        self.ema200 = self.df.Close.ewm(span=200).mean()
-        signal = macd.ewm(span=signal_line).mean()
-        self.df['macd_diff'] = macd - signal
-
-        fplt.volume_ocv(self.df[['Open', 'Close', 'macd_diff']], ax=ax2, colorfunc=fplt.strength_colorfilter)
-
-        fplt.plot(macd, ax=ax2, legend='MACD')
-        fplt.plot(signal, ax=ax2, legend='Signal')
-        fplt.candle_bull_body_color = fplt.volume_bull_body_color = '#fff'
-        fplt.candlestick_ochl(self.df[['Open', 'Close', 'High', 'Low']], ax=ax)
-        axo = ax.overlay()
-        fplt.volume_ocv(self.df[['Open', 'Close', 'Volume']], ax=axo)
-        fplt.plot(self.df.Volume.ewm(span=24).mean(), ax=axo, color=1)
-        fplt.plot(self.ema200, ax=ax, color='red')
-        # fplt.plot(self.ichimoku_cloud(self.df,9,26,52), ax=ax, color='red')
-        diff = self.df.Close.diff().values
-        gains = diff
-        losses = -diff
-        with np.errstate(invalid='ignore'):
-            gains[(gains < 0) | np.isnan(gains)] = 0.0
-            losses[(losses <= 0) | np.isnan(losses)] = 1e-10  # we don't want divide by zero/NaN
-        n = self.period_rsi
-        m = (n - 1) / n
-        ni = 1 / n
-        g = gains[n] = np.nanmean(gains[:n])
-        l_data = losses[n] = np.nanmean(losses[:n])
-        gains[:n] = losses[:n] = np.nan
-        for i, v in enumerate(gains[n:], n):
-            g = gains[i] = ni * v + m * g
-        for i, v in enumerate(losses[n:], n):
-            l_data = losses[i] = ni * v + m * l_data
-        rs = gains / losses
-        self.df['rsi'] = 100 - (100 / (1 + rs))
-        self.df.rsi.plot(ax=axv, legend='RSI')
-        fplt.set_y_range(10, 100, ax=axv)
-        fplt.add_band(30, 70, ax=axv)
-        # if self.trend_line_use:
-        if self.top_trend_line_use:
-            def get_y_coord_max(a, b, x):
-                m_data = (a[1] - b[1]) / (a[0] - b[0])
-                y = m_data * (x - a[0]) + a[1]
-                return y
-
-            def get_max_y_coord(values):
-                max_coords = (0, 0)
-                for value in values:
-                    if value[1] > max_coords[1]:
-                        max_coords = value
-                return max_coords
-
-            self.top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
-            self.top_line_end = get_max_y_coord(self.rmax()[1:])
-            x_top = len(self.df.values)
-            y_top = get_y_coord_max(self.top_line_start, self.top_line_end, x_top)
-            self.top_new_line_end = (x_top, y_top)
-            fplt.add_line(self.top_line_start, self.top_new_line_end)
-            # print('top start', self.top_line_start)
-            # print('top new end', self.top_new_line_end)
-            # fplt.add_line(top_line_end, (top_line_end[0], top_line_end[1]+10))
-            # print(f'Координати верхньої лінії Start{top_line_start}, End{top_line_end}')
-
-        if temp_test == 1:
-            def get_y_coord_min(a, b, x):
-                m_point = (a[1] - b[1]) / (a[0] - b[0])
-                y = m_point * (x - a[0]) + a[1]
-                return y
-
-            def get_min_y_coord(values):
-                min_coords = (0, 0)
-                for value in values:
-                    if value[1] > min_coords[1]:
-                        min_coords = value
-                return min_coords
-
-            self.bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
-            self.bottom_line_end = get_min_y_coord(self.rmin()[1:])
-            x_bottom = len(self.df.values)
-            y_bottom = get_y_coord_min(self.bottom_line_start, self.bottom_line_end, x_bottom)
-            self.bottom_new_line_end = (x_bottom, y_bottom)
-            fplt.add_line(self.bottom_line_start, self.bottom_new_line_end)
-
-    # Функція повертає df_test
-
-    # Функція рахує кооридинати без показу графіку
-
-    def lines(self):
-        # top
-        def get_y_coord_max(a, b, x):
-            m_data = (a[1] - b[1]) / (a[0] - b[0])
-            y = m_data * (x - a[0]) + a[1]
-            return y
-
-        def get_max_y_coord(values):
-            max_coords = (0, 0)
-            for value in values:
-                if value[1] > max_coords[1]:
-                    max_coords = value
-            return max_coords
-
-        self.top_line_start = (self.rmax()[0][0], self.rmax()[0][1])
-        self.top_line_end = get_max_y_coord(self.rmax()[1:])
-        x_top = len(self.df.values)
-        y_top = get_y_coord_max(self.top_line_start, self.top_line_end, x_top)
-        self.top_new_line_end = (x_top, y_top)
-        # Bottom
-        temp_test = 1
-        if temp_test == 1:
-            def get_y_coord_min(a, b, x):
-                m_point = (a[1] - b[1]) / (a[0] - b[0])
-                y = m_point * (x - a[0]) + a[1]
-                return y
-
-            def get_min_y_coord(values):
-                min_coords = (0, 0)
-                for value in values:
-                    if value[1] > min_coords[1]:
-                        min_coords = value
-                return min_coords
-
-            self.bottom_line_start = (self.rmin()[0][0], self.rmin()[0][1])
-            self.bottom_line_end = get_min_y_coord(self.rmin()[1:])
-            x_bottom = len(self.df.values)
-            y_bottom = get_y_coord_min(self.bottom_line_start, self.bottom_line_end, x_bottom)
-            self.bottom_new_line_end = (x_bottom, y_bottom)
-
-        # print('Top start', self.top_line_start)
-        # print('Top end', self.top_new_line_end)
-        # print('bot start', self.bottom_line_start)
-        # print('bot end', self.bottom_new_line_end)
-
-    def main_macd_func(self, fast, slow, signal):
-        self.label_macd_cross_ansver.setText('Neutral')
-        self.label_macd_tendetion_ansver.setText('Neutral')
-        self.label_where_macd_ansver.setText('Neutral')
-
-        # one_ema = self.macd_settings['1EMA']
-        # two_ema = self.macd_settings['2EMA']
-        # signal_line = self.macd_settings['Signal line']
-        # print(fast)
-        # print(slow)
-        # print(signal)
-
-        macd = self.df.Close.ewm(span=fast).mean() - self.df.Close.ewm(span=slow).mean()
-        signal = macd.ewm(span=signal).mean()
-        self.df['macd_diff'] = macd - signal
-        macd_list = list()
-        macd_value = []
-        list_size = len(self.df['macd_diff'].index)
-        # Отримання значень MACD у вигляді списку
-        # print(self.quick_ema)
-        # print(self.slow_ema)
-        # print(self.signal_line)
-
-        for i in range(list_size):
-            macd_list.append((i, self.df['macd_diff'].values[i]))
-        for i in macd_list:
-            macd_value.append(i[1])
-
-        value = macd_value
-
-        size = self.size
-        proof_macd_period_before = self.proof_period_before_macd
-        when_macd_cross = self.when_macd_cross
-
-        macd_signal_list = []
-
-        find_plus_index_v = find_plus_index(value, size)
-        find_minus_index_v = find_minus_index(value, size)
-        if_value_after_is_negative_v = if_value_after_is_negative(value, find_plus_index_v)
-        if_value_before_is_positive_v = if_value_before_is_positive(value, find_plus_index_v, proof_macd_period_before)
-        if_value_after_is_positive_v = if_value_after_is_positive(value, find_minus_index_v)
-        if_value_before_is_negative_v = if_value_before_is_negative(value, find_minus_index_v, proof_macd_period_before)
-        diff_plus = len(value) - find_plus_index_v[-1]
-        diff_minus = len(value) - find_minus_index_v[-1]
-
-        #     tendention
-
-        # where is macd
-
-        def where_is_macd():
-
-            average = (macd[-1] + signal[-1]) / 2
-
-            average_min = (min(macd) + min(signal)) / 2
-            average_max = (max(macd) + max(macd)) / 2
-
-            procent_negativ = self.oversold * average_min / 100
-            procent_positiv = self.overbought * average_max / 100
-
-            if average > procent_positiv:
-                if self.if_use_where_is_macd == 'True':
-                    self.label_where_macd_ansver.setText('MACD overbought')
-                    macd_signal_list.append('Sell')
-                if self.fm_if_use_where_is_macd == 'True':
-                    macd_signal_list.append('Sell')
+        votes = self.indicator_votes(df) if not df.empty else {}
+        line_sig = self.line_signal(df) if not df.empty else "NEUTRAL"
+        line_top = float(df["High"].tail(80).max()) if not df.empty and len(df) >= 80 else None
+        line_bot = float(df["Low"].tail(80).min()) if not df.empty and len(df) >= 80 else None
+
+        # compact statements context
+        try:
+            tk = yfinance.Ticker(self.ticker)
+            fin_raw = tk.financials.head(8).to_dict() if tk.financials is not None and not tk.financials.empty else {}
+            bal_raw = tk.balance_sheet.head(8).to_dict() if tk.balance_sheet is not None and not tk.balance_sheet.empty else {}
+            cf_raw = tk.cashflow.head(8).to_dict() if tk.cashflow is not None and not tk.cashflow.empty else {}
+            fin = self._json_safe(fin_raw)
+            bal = self._json_safe(bal_raw)
+            cf = self._json_safe(cf_raw)
+        except Exception:
+            fin, bal, cf = {}, {}, {}
+
+        context = {
+            "ticker": self.ticker,
+            "price_last": float(df["Close"].iloc[-1]) if not df.empty else None,
+            "info": {
+                "sector": info.get("sector"),
+                "industry": info.get("industry"),
+                "marketCap": info.get("marketCap"),
+                "trailingPE": info.get("trailingPE"),
+                "forwardPE": info.get("forwardPE"),
+                "recommendationKey": info.get("recommendationKey"),
+            },
+            "indicator_votes": votes,
+            "line_signal": line_sig,
+            "line_coords": {"top": line_top, "bottom": line_bot},
+            "financials": fin,
+            "balance_sheet": bal,
+            "cash_flow": cf,
+        }
+        return self._json_safe(context)
+
+    def ask_ai(self):
+        user_prompt = self.chat_input.text().strip()
+        if not user_prompt:
+            return
+
+        api_key = self._read_openai_key()
+        if not api_key or api_key in {"sk-", "sk-..."}:
+            self.chat_history.append(
+                f"[System] Invalid API key. Put OPENAI_API_KEY=sk-... in {OPENAI_KEY_FILE} or set env OPENAI_API_KEY"
+            )
+            return
+
+        context = self._build_ai_context()
+        payload = {
+            "model": "gpt-4o-mini",
+            "messages": [
+                {"role": "system", "content": "You are a trading assistant. Your answer MUST be based only on data provided by this app context. Do not use external market data. You may use web/news only to validate latest news headlines if present in context. Mention uncertainty and risks."},
+                {"role": "user", "content": f"Company context JSON:\n{json.dumps(context, ensure_ascii=False)[:12000]}\n\nQuestion:\n{user_prompt}"},
+            ],
+            "temperature": 0.2,
+        }
+
+        req = request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+
+        self.chat_history.append(f"[You] {user_prompt}")
+        try:
+            with request.urlopen(req, timeout=45) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            answer = data.get("choices", [{}])[0].get("message", {}).get("content", "No answer")
+        except error.HTTPError as exc:
+            details = ""
+            try:
+                body = exc.read().decode("utf-8")
+                parsed = json.loads(body)
+                details = parsed.get("error", {}).get("message", body)
+            except Exception:
+                details = str(exc)
+
+            if exc.code == 401:
+                answer = (
+                    "HTTP 401 Unauthorized. Перевір ключ OpenAI (OPENAI_API_KEY=...), "
+                    "перезапусти програму після зміни ключа. "
+                    f"Details: {details}"
+                )
             else:
-                if average < procent_negativ:
-                    if self.if_use_where_is_macd == 'True':
-                        self.label_where_macd_ansver.setText('MACD oversold')
-                        macd_signal_list.append('Buy')
-                    if self.fm_if_use_where_is_macd == 'True':
-                        macd_signal_list.append('Buy')
-                else:
-                    macd_signal_list.append('Neutral')
+                answer = f"HTTP error: {exc.code}. Details: {details}"
+        except Exception as exc:
+            answer = f"Request failed: {exc}"
 
-        def macd_cross():
-            if find_plus_index_v[-1] < find_minus_index_v[-1]:
-                if if_value_before_is_negative_v and if_value_after_is_positive_v and diff_minus <= when_macd_cross:
-                    if self.if_use_macd_cross == 'True':
-                        self.label_macd_cross_ansver.setText('Cross up')
-                        macd_signal_list.append('Buy')
-                    if self.fm_if_use_macd_cross == 'True':
-                        macd_signal_list.append('Buy')
-                else:
-                    macd_signal_list.append('Neutral')
+        self.chat_history.append(f"[AI] {answer}")
+        self.chat_input.clear()
 
-            if find_plus_index_v[-1] > find_minus_index_v[-1]:
-                if if_value_before_is_positive_v and if_value_after_is_negative_v and diff_plus <= when_macd_cross:
-                    if self.if_use_macd_cross == 'True':
-                        self.label_macd_cross_ansver.setText('Cross down')
-                        macd_signal_list.append('Sell')
-                    if self.fm_if_use_macd_cross == 'True':
-                        macd_signal_list.append('Sell')
-                else:
-                    macd_signal_list.append('Neutral')
+    def open_financial_statements(self):
+        wnd = FinancialStatementsWindow(self, self.ticker)
+        wnd.exec_()
 
-        def macd_tendention():
-            if tendetion_split(value)[-1][0] > tendetion_split(value)[-1][-1]:
-                if self.if_use_macd_tendention == 'True':
-                    self.label_macd_tendetion_ansver.setText('MACD value falling')
-                    macd_signal_list.append('Sell')
-                if self.fm_if_use_macd_tendention == 'True':
-                    macd_signal_list.append('Sell')
+
+class BacktestWindow(QDialog, MarketDataMixin):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.cache = parent.cache
+        self.setWindowTitle("Backtest Lab")
+        self.resize(1450, 860)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(1100, 640)
+        self._build_ui()
+        self._theme()
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+
+        self.ticker_edit = QLineEdit(self.parent_window.current_ticker)
+        self.period_combo = QComboBox(); self.period_combo.addItems(["1mo", "3mo", "6mo", "1y", "2y", "5y"]); self.period_combo.setCurrentText("1y")
+        self.interval_combo = QComboBox(); self.interval_combo.addItems(["5m", "15m", "1h", "1d", "1wk"]); self.interval_combo.setCurrentText("1d")
+        self.universe_combo = QComboBox(); self.universe_combo.addItems(["Top 200", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
+        self.limit_spin = QSpinBox(); self.limit_spin.setRange(10, 3000); self.limit_spin.setValue(200)
+
+        self.w_return = QDoubleSpinBox(); self.w_return.setRange(0.0, 5.0); self.w_return.setValue(1.0); self.w_return.setSingleStep(0.1)
+        self.w_sharpe = QDoubleSpinBox(); self.w_sharpe.setRange(0.0, 5.0); self.w_sharpe.setValue(1.2); self.w_sharpe.setSingleStep(0.1)
+        self.w_win = QDoubleSpinBox(); self.w_win.setRange(0.0, 5.0); self.w_win.setValue(0.6); self.w_win.setSingleStep(0.1)
+        self.w_risk = QDoubleSpinBox(); self.w_risk.setRange(0.0, 5.0); self.w_risk.setValue(0.8); self.w_risk.setSingleStep(0.1)
+
+        self.min_return = QDoubleSpinBox(); self.min_return.setRange(-100.0, 500.0); self.min_return.setValue(5.0)
+        self.min_sharpe = QDoubleSpinBox(); self.min_sharpe.setRange(-5.0, 10.0); self.min_sharpe.setValue(0.3)
+        self.min_win = QDoubleSpinBox(); self.min_win.setRange(0.0, 100.0); self.min_win.setValue(45.0)
+        self.max_risk = QDoubleSpinBox(); self.max_risk.setRange(0.0, 100.0); self.max_risk.setValue(35.0)
+
+        self.run_btn = QPushButton("Run backtest optimization")
+        self.run_btn.clicked.connect(self.run_backtest)
+        self.run_universe_btn = QPushButton("Run backtest for universe")
+        self.run_universe_btn.clicked.connect(self.run_backtest_universe)
+
+        widgets = [
+            ("Ticker", self.ticker_edit), ("Universe", self.universe_combo), ("Limit", self.limit_spin), ("Period", self.period_combo), ("Interval", self.interval_combo),
+            ("W Return", self.w_return), ("W Sharpe", self.w_sharpe), ("W WinRate", self.w_win), ("W Risk", self.w_risk),
+            ("Min Return%", self.min_return), ("Min Sharpe", self.min_sharpe), ("Min WinRate%", self.min_win), ("Max Risk%", self.max_risk),
+        ]
+        for label, widget in widgets:
+            top.addWidget(QLabel(label))
+            top.addWidget(widget)
+        top.addWidget(self.run_btn)
+        top.addWidget(self.run_universe_btn)
+        top.addStretch(1)
+        layout.addLayout(top)
+
+        self.table = QTableWidget(0, 11)
+        self.table.setHorizontalHeaderLabels(["Indicator", "Score", "Return%", "Sharpe", "WinRate%", "MaxDD%", "Risk%", "Trades", "Params", "Period", "Interval"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.table)
+
+        self.best_label = QLabel("Best: -")
+        self.log = QTextBrowser(); self.log.setMaximumHeight(160)
+        layout.addWidget(self.best_label)
+        layout.addWidget(self.log)
+
+    def _theme(self):
+        self.setStyleSheet(
+            """
+            QDialog, QWidget { background: #0b0f14; color: #d7deea; font-size: 10.5pt; }
+            QLabel { color: #f6a500; font-weight: 600; }
+            QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
+            QPushButton:hover { background: #233247; }
+            QComboBox, QTextBrowser, QTableWidget, QLineEdit, QDoubleSpinBox { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            QTableWidget::item { color: #d7deea; background: #081321; }
+            QHeaderView::section { background: #f3f4f6; color: #000000; border: 1px solid #a0aec0; padding: 4px; font-weight: 700; }
+            """
+        )
+
+    def _objective(self):
+        return {
+            "w_return": self.w_return.value(),
+            "w_sharpe": self.w_sharpe.value(),
+            "w_winrate": self.w_win.value(),
+            "w_risk": self.w_risk.value(),
+            "min_return": self.min_return.value(),
+            "min_sharpe": self.min_sharpe.value(),
+            "min_winrate": self.min_win.value(),
+            "max_risk": self.max_risk.value(),
+        }
+
+    def run_backtest(self):
+        ticker = self.ticker_edit.text().strip().upper()
+        if not ticker:
+            QMessageBox.warning(self, "Ticker required", "Input ticker.")
+            return
+        period = self.period_combo.currentText()
+        interval = self.interval_combo.currentText()
+        objective = self._objective()
+        self.log.append(f"Run backtest for {ticker} {period}/{interval}...")
+        results, best = self.run_backtest_optimization(ticker, period, interval, objective)
+        if not results:
+            self.log.append("No data enough for backtest.")
+            return
+
+        results = sorted(results, key=lambda x: x.get("Score", -1e12), reverse=True)
+        self.table.setRowCount(0)
+        for row_data in results:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            vals = [
+                row_data.get("Indicator"), row_data.get("Score"), row_data.get("Return%"), row_data.get("Sharpe"),
+                row_data.get("WinRate%"), row_data.get("MaxDD%"), row_data.get("Risk%"), row_data.get("Trades"),
+                row_data.get("Params"), row_data.get("Period"), row_data.get("Interval"),
+            ]
+            for c, val in enumerate(vals):
+                txt = f"{val:.4f}" if isinstance(val, float) else str(val)
+                self.table.setItem(row, c, QTableWidgetItem(txt))
+
+        m = best.get("metrics", {}) if best else {}
+        self.best_label.setText(
+            f"Best: {best.get('best_indicator', 'n/a')} | Return {m.get('Return%', 0):.2f}% | Sharpe {m.get('Sharpe', 0):.2f} | WinRate {m.get('WinRate%', 0):.2f}% | Risk {m.get('Risk%', 0):.2f}%"
+        )
+        self.log.append(f"Saved optimized params into: {BACKTEST_DB_FILE}")
+        self.log.append(f"Detailed CSV: {best.get('results_file', 'n/a')}")
+
+    def run_backtest_universe(self):
+        period = self.period_combo.currentText()
+        interval = self.interval_combo.currentText()
+        objective = self._objective()
+        source = self.universe_combo.currentText()
+        tickers = self.parent_window.load_universe(source)[: self.limit_spin.value()]
+        self.log.append(f"Universe backtest started: {source}, tickers={len(tickers)}, tf={period}/{interval}")
+
+        success = 0
+        failed = 0
+        best_rows = []
+        for idx, ticker in enumerate(tickers, start=1):
+            results, best = self.run_backtest_optimization(ticker, period, interval, objective)
+            if best and results:
+                success += 1
+                metrics = best.get("metrics", {})
+                best_rows.append({
+                    "Ticker": ticker,
+                    "BestIndicator": best.get("best_indicator", "n/a"),
+                    "Score": best.get("best_score", np.nan),
+                    "Return%": metrics.get("Return%", np.nan),
+                    "Sharpe": metrics.get("Sharpe", np.nan),
+                    "WinRate%": metrics.get("WinRate%", np.nan),
+                    "Risk%": metrics.get("Risk%", np.nan),
+                })
+                self.log.append(f"[{idx}/{len(tickers)}] {ticker}: OK ({best.get('best_indicator', 'n/a')})")
             else:
-                if self.if_use_macd_tendention == 'True':
-                    self.label_macd_tendetion_ansver.setText('MACD value rissing')
-                    macd_signal_list.append('Buy')
-                if self.fm_if_use_macd_tendention == 'True':
-                    macd_signal_list.append('Buy')
+                failed += 1
+                self.log.append(f"[{idx}/{len(tickers)}] {ticker}: no data/failed")
+            QApplication.processEvents()
 
-        if self.if_use_where_is_macd == 'True':
-            where_is_macd()
-        else:
-            if self.fm_if_use_where_is_macd == 'True':
-                where_is_macd()
+        if best_rows:
+            self.table.setRowCount(0)
+            sorted_rows = sorted(best_rows, key=lambda x: x.get("Score", -1e12), reverse=True)
+            for row_data in sorted_rows:
+                row = self.table.rowCount()
+                self.table.insertRow(row)
+                vals = [
+                    row_data.get("BestIndicator"), row_data.get("Score"), row_data.get("Return%"), row_data.get("Sharpe"),
+                    row_data.get("WinRate%"), np.nan, row_data.get("Risk%"), "-",
+                    "optimized_saved", period, interval,
+                ]
+                for c, val in enumerate(vals):
+                    txt = f"{val:.4f}" if isinstance(val, float) and not np.isnan(val) else str(val)
+                    self.table.setItem(row, c, QTableWidgetItem(txt))
+
+            top = sorted_rows[0]
+            self.best_label.setText(
+                f"Universe best: {top['Ticker']} | {top['BestIndicator']} | Return {top['Return%']:.2f}% | Sharpe {top['Sharpe']:.2f} | WinRate {top['WinRate%']:.2f}%"
+            )
+
+        self.log.append(f"Universe backtest complete. success={success}, failed={failed}. Optimized params saved to {BACKTEST_DB_FILE}")
+
+
+
+class ScreenerWindow(QDialog, MarketDataMixin):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.cache = parent.cache
+        self.setWindowTitle("Dynamic Screener")
+        self.resize(1500, 780)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(1100, 620)
+
+        self.universe = []
+        self.scan_index = 0
+        self.scan_active = False
+        self.scan_paused = False
+        self.rows = []
+        self.scan_timer = QTimer(self)
+        self.scan_timer.timeout.connect(self.scan_next)
+
+        ensure_openai_key_file()
+        self._build_ui()
+        self._theme()
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        ctl = QHBoxLayout()
+
+        self.db_combo = QComboBox(); self.db_combo.addItems(["Top 200", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
+        self.period_combo = QComboBox(); self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y"]); self.period_combo.setCurrentText("1y")
+        self.interval_combo = QComboBox(); self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk"]); self.interval_combo.setCurrentText("1d")
+        self.param_mode_combo = QComboBox(); self.param_mode_combo.addItems(["Standard params", "Optimized params"])
+
+        self.start_btn = QPushButton("Start"); self.start_btn.clicked.connect(self.start_scan)
+        self.pause_btn = QPushButton("Pause"); self.pause_btn.clicked.connect(self.pause_scan)
+        self.stop_btn = QPushButton("Stop"); self.stop_btn.clicked.connect(self.stop_scan)
+        self.download_btn = QPushButton("Download scan file"); self.download_btn.clicked.connect(self.download_scan)
+
+        for w in [QLabel("Universe"), self.db_combo, QLabel("Period"), self.period_combo, QLabel("Interval"), self.interval_combo,
+                  QLabel("Params"), self.param_mode_combo, self.start_btn, self.pause_btn, self.stop_btn, self.download_btn]:
+            ctl.addWidget(w)
+        ctl.addStretch(1)
+        layout.addLayout(ctl)
+
+        self.display_columns = [
+            "Ticker", "Price", "Signal", "EMA20", "EMA50", "SMA20", "SMA50", "RSI_SIG", "MACD_SIG", "STOCH_SIG", "ATR_SIG", "ADX_SIG", "LINE_SIG",
+            "RSI", "MACDΔ", "Trend", "BT_Return%", "BT_Sharpe", "BT_WinRate%", "BT_Risk%", "BT_Trades",
+            "MarketCap", "EnterpriseValue", "PE", "ForwardPE", "PB", "PS",
+            "ROE", "ROA", "Debt/Equity", "CurrentRatio", "QuickRatio", "TargetMean", "Recommendation", "Open"
+        ]
+
+        filter_row = QHBoxLayout()
+        self.filter_ticker = QLineEdit(); self.filter_ticker.setPlaceholderText("Ticker...")
+        self.filter_signal = QComboBox(); self.filter_signal.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_ema20 = QComboBox(); self.filter_ema20.addItems(["All", "BUY", "SELL"])
+        self.filter_ema50 = QComboBox(); self.filter_ema50.addItems(["All", "BUY", "SELL"])
+        self.filter_sma20 = QComboBox(); self.filter_sma20.addItems(["All", "BUY", "SELL"])
+        self.filter_sma50 = QComboBox(); self.filter_sma50.addItems(["All", "BUY", "SELL"])
+        self.filter_rsi_sig = QComboBox(); self.filter_rsi_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_macd_sig = QComboBox(); self.filter_macd_sig.addItems(["All", "BUY", "SELL"])
+        self.filter_stoch_sig = QComboBox(); self.filter_stoch_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_atr_sig = QComboBox(); self.filter_atr_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_adx_sig = QComboBox(); self.filter_adx_sig.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_line = QComboBox(); self.filter_line.addItems(["All", "BUY", "SELL", "NEUTRAL"])
+        self.filter_trend = QComboBox(); self.filter_trend.addItems(["All", "Up", "Down"])
+        self.filter_rec = QComboBox(); self.filter_rec.addItems(["All", "strong_buy", "buy", "hold", "sell", "strong_sell", "n/a"])
+        self.clear_filter_btn = QPushButton("Clear filters")
+
+        for w in [self.filter_ticker, self.filter_signal, self.filter_ema20, self.filter_ema50, self.filter_sma20,
+                  self.filter_sma50, self.filter_rsi_sig, self.filter_macd_sig, self.filter_stoch_sig, self.filter_atr_sig, self.filter_adx_sig,
+                  self.filter_line, self.filter_trend, self.filter_rec]:
+            if isinstance(w, QLineEdit):
+                w.textChanged.connect(self.apply_filters)
             else:
-                macd_signal_list.append('Neutral')
+                w.currentTextChanged.connect(self.apply_filters)
+        self.clear_filter_btn.clicked.connect(self.clear_filters)
 
-        if self.if_use_macd_cross == 'True':
-            macd_cross()
+        for w in [QLabel("Filters"), QLabel("Ticker"), self.filter_ticker, QLabel("Signal"), self.filter_signal,
+                  QLabel("EMA20"), self.filter_ema20, QLabel("EMA50"), self.filter_ema50,
+                  QLabel("SMA20"), self.filter_sma20, QLabel("SMA50"), self.filter_sma50,
+                  QLabel("RSI"), self.filter_rsi_sig, QLabel("MACD"), self.filter_macd_sig,
+                  QLabel("Stoch"), self.filter_stoch_sig, QLabel("ATR"), self.filter_atr_sig, QLabel("ADX"), self.filter_adx_sig,
+                  QLabel("Line"), self.filter_line, QLabel("Trend"), self.filter_trend,
+                  QLabel("Rec"), self.filter_rec, self.clear_filter_btn]:
+            filter_row.addWidget(w)
+        filter_row.addStretch(1)
+        layout.addLayout(filter_row)
+
+        self.table = QTableWidget(0, len(self.display_columns))
+        self.table.setHorizontalHeaderLabels([f"{c} ⏷" for c in self.display_columns])
+        for i in range(self.table.columnCount()):
+            item = self.table.horizontalHeaderItem(i)
+            if item is not None:
+                item.setForeground(QColor("#000000"))
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.itemDoubleClicked.connect(self.open_from_item)
+        layout.addWidget(self.table)
+
+        self.log = QTextBrowser(); self.log.setMaximumHeight(140)
+        layout.addWidget(self.log)
+
+    def _theme(self):
+        self.setStyleSheet(
+            """
+            QDialog, QWidget { background: #0b0f14; color: #d7deea; font-size: 10.5pt; }
+            QLabel { color: #f6a500; font-weight: 600; }
+            QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
+            QPushButton:hover { background: #233247; }
+            QComboBox, QTextBrowser, QTableWidget, QLineEdit { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            QTableWidget::item { color: #d7deea; background: #081321; }
+            QTableWidget::item:selected { color: #ffffff; background: #0f4f8a; }
+            QHeaderView::section { background: #f3f4f6; color: #000000; border: 1px solid #a0aec0; padding: 4px; font-weight: 700; }
+            """
+        )
+
+    def start_scan(self):
+        if not self.scan_active:
+            self.universe = self.parent_window.load_universe(self.db_combo.currentText())
+            self.scan_index = 0
+            self.rows = []
+            self.apply_filters()
+            self.scan_active = True
+            self.scan_paused = False
+            self.log.append(f"Scan started for {len(self.universe)} symbols")
+        elif self.scan_paused:
+            self.scan_paused = False
+            self.log.append("Scan resumed")
+
+        self.scan_timer.start(350)
+
+    def pause_scan(self):
+        if self.scan_active and not self.scan_paused:
+            self.scan_paused = True
+            self.scan_timer.stop()
+            self.log.append("Scan paused")
+
+    def stop_scan(self):
+        self.scan_timer.stop()
+        self.scan_active = False
+        self.scan_paused = False
+        self.scan_index = 0
+        self.log.append("Scan stopped")
+
+    def scan_next(self):
+        if not self.scan_active or self.scan_paused:
+            return
+        if self.scan_index >= len(self.universe):
+            self.log.append("Scan complete")
+            self.stop_scan()
+            return
+
+        ticker = self.universe[self.scan_index]
+        self.scan_index += 1
+
+        period = self.period_combo.currentText()
+        interval = self.interval_combo.currentText()
+        df = self.fetch_market_data(ticker, period, interval, force_refresh=True)
+        if df.empty:
+            self.log.append(f"{ticker}: no data")
+            return
+
+        optimized = None
+        opt_params = None
+        if self.param_mode_combo.currentText() == "Optimized params":
+            optimized = self.parent_window.get_optimized_record(ticker, period, interval)
+            opt_params = optimized.get("params") if optimized else None
+
+        main_signal, _ = self.compute_signal(df, params=opt_params)
+        votes = self.indicator_votes(df, params=opt_params)
+        line_sig = votes.get("LINE", "NEUTRAL")
+        rsi_period = int(opt_params.get("rsi_period", 14)) if isinstance(opt_params, dict) else 14
+        rsi = self.compute_rsi(df, period=rsi_period).iloc[-1] if len(df) > 20 else np.nan
+        macd_params = self.merge_indicator_params(opt_params)
+        macd, macd_sig, _ = self.compute_macd(df, macd_params["macd_fast"], macd_params["macd_slow"], macd_params["macd_signal"])
+        trend_span = int(self.merge_indicator_params(opt_params).get("ema_slow", 50))
+        trend = "Up" if df["Close"].iloc[-1] > df["Close"].ewm(span=trend_span).mean().iloc[-1] else "Down"
+
+        bt_metrics = (optimized or {}).get("metrics", {})
+        info = self.parent_window.fetch_ticker_info(ticker)
+        row = {
+            "Ticker": ticker,
+            "Price": float(df["Close"].iloc[-1]),
+            "Signal": main_signal,
+            "EMA20": votes.get("EMA20", "n/a"),
+            "EMA50": votes.get("EMA50", "n/a"),
+            "SMA20": votes.get("SMA20", "n/a"),
+            "SMA50": votes.get("SMA50", "n/a"),
+            "RSI_SIG": votes.get("RSI", "n/a"),
+            "MACD_SIG": votes.get("MACD", "n/a"),
+            "STOCH_SIG": votes.get("STOCH", "n/a"),
+            "ATR_SIG": votes.get("ATR", "n/a"),
+            "ADX_SIG": votes.get("ADX", "n/a"),
+            "LINE_SIG": votes.get("LINE", "n/a"),
+            "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
+            "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
+            "Trend": trend,
+            "BT_Return%": bt_metrics.get("Return%", np.nan),
+            "BT_Sharpe": bt_metrics.get("Sharpe", np.nan),
+            "BT_WinRate%": bt_metrics.get("WinRate%", np.nan),
+            "BT_Risk%": bt_metrics.get("Risk%", np.nan),
+            "BT_Trades": bt_metrics.get("Trades", 0),
+            "LineSignal": line_sig,
+            "MarketCap": info.get("marketCap", "n/a"),
+            "EnterpriseValue": info.get("enterpriseValue", "n/a"),
+            "PE": info.get("trailingPE", "n/a"),
+            "ForwardPE": info.get("forwardPE", "n/a"),
+            "PB": info.get("priceToBook", "n/a"),
+            "PS": info.get("priceToSalesTrailing12Months", "n/a"),
+            "ROE": info.get("returnOnEquity", "n/a"),
+            "ROA": info.get("returnOnAssets", "n/a"),
+            "Debt/Equity": info.get("debtToEquity", "n/a"),
+            "CurrentRatio": info.get("currentRatio", "n/a"),
+            "QuickRatio": info.get("quickRatio", "n/a"),
+            "TargetMean": info.get("targetMeanPrice", "n/a"),
+            "Recommendation": f"{info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')})",
+        }
+        self.rows.append(row)
+        self.apply_filters()
+        self.log.append(f"{ticker}: {main_signal}")
+
+    def _passes_filter(self, data):
+        ticker_q = self.filter_ticker.text().strip().upper()
+        if ticker_q and ticker_q not in str(data.get("Ticker", "")).upper():
+            return False
+
+        checks = [
+            ("Signal", self.filter_signal.currentText()),
+            ("EMA20", self.filter_ema20.currentText()),
+            ("EMA50", self.filter_ema50.currentText()),
+            ("SMA20", self.filter_sma20.currentText()),
+            ("SMA50", self.filter_sma50.currentText()),
+            ("RSI_SIG", self.filter_rsi_sig.currentText()),
+            ("MACD_SIG", self.filter_macd_sig.currentText()),
+            ("STOCH_SIG", self.filter_stoch_sig.currentText()),
+            ("ATR_SIG", self.filter_atr_sig.currentText()),
+            ("ADX_SIG", self.filter_adx_sig.currentText()),
+        ]
+        for key, q in checks:
+            if q != "All" and str(data.get(key, "")) != q:
+                return False
+
+        trend_q = self.filter_trend.currentText()
+        if trend_q != "All" and data.get("Trend") != trend_q:
+            return False
+
+        line_q = self.filter_line.currentText()
+        if line_q != "All" and line_q not in str(data.get("LINE_SIG", "")):
+            return False
+
+        rec_q = self.filter_rec.currentText()
+        if rec_q != "All" and rec_q.lower() not in str(data.get("Recommendation", "")).lower():
+            return False
+
+        return True
+
+    def _set_table_cell(self, row, col, key, data):
+        value = data.get(key, "n/a")
+        if isinstance(value, float):
+            text = "n/a" if np.isnan(value) else f"{value:.4f}" if key == "MACDΔ" else f"{value:.2f}"
         else:
-            if self.fm_if_use_macd_cross == 'True':
-                macd_cross()
-            else:
-                macd_signal_list.append('Neutral')
+            text = str(value)
+        self.table.setItem(row, col, QTableWidgetItem(text))
 
-        if self.if_use_macd_tendention == 'True':
-            macd_tendention()
+    def apply_filters(self):
+        filtered = [row for row in self.rows if self._passes_filter(row)]
+        self.table.setRowCount(0)
+        for data in filtered:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            for col, key in enumerate(self.display_columns[:-1]):
+                self._set_table_cell(row, col, key, data)
+            btn = QPushButton("Open")
+            btn.clicked.connect(lambda _, t=data["Ticker"]: self.parent_window.open_stock_window(t))
+            self.table.setCellWidget(row, len(self.display_columns) - 1, btn)
+
+    def clear_filters(self):
+        self.filter_ticker.clear()
+        self.filter_signal.setCurrentText("All")
+        self.filter_ema20.setCurrentText("All")
+        self.filter_ema50.setCurrentText("All")
+        self.filter_sma20.setCurrentText("All")
+        self.filter_sma50.setCurrentText("All")
+        self.filter_rsi_sig.setCurrentText("All")
+        self.filter_macd_sig.setCurrentText("All")
+        self.filter_stoch_sig.setCurrentText("All")
+        self.filter_atr_sig.setCurrentText("All")
+        self.filter_adx_sig.setCurrentText("All")
+        self.filter_trend.setCurrentText("All")
+        self.filter_line.setCurrentText("All")
+        self.filter_rec.setCurrentText("All")
+        self.apply_filters()
+
+    def open_from_item(self, item):
+        ticker_item = self.table.item(item.row(), 0)
+        if ticker_item:
+            self.parent_window.open_stock_window(ticker_item.text())
+
+    def download_scan(self):
+        if not self.rows:
+            QMessageBox.information(self, "No data", "Run scan first.")
+            return
+        default_path = os.path.join(CFG_FOLDER, f"screener_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "Save scan", default_path, "CSV (*.csv)")
+        if not path:
+            return
+        pd.DataFrame(self.rows).to_csv(path, index=False)
+        QMessageBox.information(self, "Saved", f"Saved to:\n{path}")
+
+
+class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Bloomberg-style Market Terminal")
+        self.resize(1700, 960)
+        self.config = Config()
+
+        self.cache = {}
+        self.info_cache = {}
+        self.child_windows = []
+        self.current_df = pd.DataFrame()
+        self.current_ticker = "SPY"
+        self.current_period = "1y"
+        self.current_interval = "1d"
+
+        self.realtime_timer = QTimer(self)
+        self.realtime_timer.timeout.connect(lambda: self.refresh_data(force_refresh=True))
+
+        self.indicator_state = {
+            "EMA20": True,
+            "EMA50": True,
+            "SMA20": False,
+            "SMA50": False,
+            "BOLL": True,
+            "VWAP": True,
+            "MACD": True,
+            "RSI": True,
+            "STOCH": True,
+            "ATR": False,
+            "ADX": False,
+        }
+
+        ensure_openai_key_file()
+        self._build_ui()
+        self._setup_menu()
+        self._theme()
+        QTimer.singleShot(0, lambda: self.refresh_data(force_refresh=True))
+
+    def _build_ui(self):
+        root = QWidget(); self.setCentralWidget(root)
+        layout = QHBoxLayout(root)
+        split = QSplitter(Qt.Horizontal)
+        layout.addWidget(split)
+
+        left = QWidget(); ll = QVBoxLayout(left)
+        self.header = QLabel("Terminal")
+        ll.addWidget(self.header)
+
+        self.chart_widget = pg.GraphicsLayoutWidget(); self.chart_widget.setBackground("#0b111c")
+        ll.addWidget(self.chart_widget, 8)
+
+        self.log = QTextBrowser(); self.log.setMaximumHeight(150)
+        ll.addWidget(self.log, 2)
+
+        right = QWidget(); rl = QVBoxLayout(right)
+        form = QFormLayout()
+        self.ticker_edit = QLineEdit(self.current_ticker)
+        self.period_combo = QComboBox(); self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y", "5y"]); self.period_combo.setCurrentText(self.current_period)
+        self.interval_combo = QComboBox(); self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"]); self.interval_combo.setCurrentText(self.current_interval)
+        form.addRow("Ticker", self.ticker_edit)
+        form.addRow("Period", self.period_combo)
+        form.addRow("Interval", self.interval_combo)
+        rl.addLayout(form)
+
+        rl.addWidget(QLabel("Indicators"))
+        self.indicator_boxes = {}
+        for key in self.indicator_state:
+            cb = QCheckBox(key); cb.setChecked(self.indicator_state[key]); cb.stateChanged.connect(self.on_indicator_change)
+            self.indicator_boxes[key] = cb
+            rl.addWidget(cb)
+
+        self.profile_main = QTextBrowser(); self.profile_main.setMaximumHeight(220)
+        self.chat_history_main = QTextBrowser(); self.chat_history_main.setMaximumHeight(170)
+        self.chat_input_main = QLineEdit(); self.chat_input_main.setPlaceholderText("Ask AI about this company...")
+        self.chat_send_main = QPushButton("Ask AI")
+        self.chat_send_main.clicked.connect(self.ask_ai_main)
+
+        rl.addWidget(QLabel("Company profile"))
+        rl.addWidget(self.profile_main)
+        rl.addWidget(QLabel("AI chat"))
+        rl.addWidget(self.chat_history_main)
+        rl.addWidget(self.chat_input_main)
+        rl.addWidget(self.chat_send_main)
+
+        buttons = [
+            ("Refresh", lambda: self.refresh_data(force_refresh=True)),
+            ("Start realtime", lambda: self.realtime_timer.start(30000)),
+            ("Stop realtime", self.realtime_timer.stop),
+            ("Open dynamic screener", self.open_screener),
+            ("Open backtest lab", self.open_backtest),
+            ("Open financial statements", self.open_financial_statements),
+        ]
+        for title, callback in buttons:
+            btn = QPushButton(title)
+            btn.clicked.connect(callback)
+            rl.addWidget(btn)
+        rl.addStretch(1)
+
+        split.addWidget(left); split.addWidget(right); split.setSizes([1280, 390]); split.setStretchFactor(0, 5); split.setStretchFactor(1, 2); split.setChildrenCollapsible(False)
+
+    def _setup_menu(self):
+        tools_menu = self.menuBar().addMenu("Tools")
+        backtest_action = tools_menu.addAction("Backtest Lab")
+        backtest_action.triggered.connect(self.open_backtest)
+        screener_action = tools_menu.addAction("Dynamic Screener")
+        screener_action.triggered.connect(self.open_screener)
+        statements_action = tools_menu.addAction("Financial Statements")
+        statements_action.triggered.connect(self.open_financial_statements)
+
+    def _theme(self):
+        self.setStyleSheet(
+            """
+            QMainWindow, QWidget { background: #0b0f14; color: #d7deea; font-size: 11pt; }
+            QLabel { color: #f6a500; font-weight: 600; }
+            QLineEdit, QComboBox, QTextBrowser {
+                background: #111823; border: 1px solid #263445; border-radius: 4px; padding: 6px; color: #e5edf7;
+            }
+            QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 7px; color: #f0f4fb; }
+            QPushButton:hover { background: #233247; }
+            QCheckBox { color: #d7deea; }
+            QSplitter::handle { background: #1a2433; }
+            """
+        )
+
+    def fetch_ticker_info(self, ticker):
+        now = time.time()
+        if ticker in self.info_cache and now - self.info_cache[ticker][0] < 900:
+            return self.info_cache[ticker][1]
+        try:
+            info = yfinance.Ticker(ticker).info
+        except Exception:
+            info = {}
+        self.info_cache[ticker] = (now, info)
+        return info
+
+    def update_main_profile(self):
+        info = self.fetch_ticker_info(self.current_ticker)
+        txt = [
+            f"Name: {info.get('longName', self.current_ticker)}",
+            f"Sector: {info.get('sector', 'n/a')} | Industry: {info.get('industry', 'n/a')}",
+            f"MarketCap: {info.get('marketCap', 'n/a')} | EV: {info.get('enterpriseValue', 'n/a')}",
+            f"PE/FwdPE: {info.get('trailingPE', 'n/a')} / {info.get('forwardPE', 'n/a')}",
+            f"PB/PS: {info.get('priceToBook', 'n/a')} / {info.get('priceToSalesTrailing12Months', 'n/a')}",
+            f"ROE/ROA: {info.get('returnOnEquity', 'n/a')} / {info.get('returnOnAssets', 'n/a')}",
+            f"Debt/Equity: {info.get('debtToEquity', 'n/a')} | Current/Quick: {info.get('currentRatio', 'n/a')} / {info.get('quickRatio', 'n/a')}",
+            f"Recommendation: {info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')} analysts)",
+        ]
+        self.profile_main.setText("\n".join(map(str, txt)))
+
+    def refresh_data(self, force_refresh=False):
+        self.current_ticker = self.ticker_edit.text().strip().upper() or "SPY"
+        self.current_period = self.period_combo.currentText()
+        self.current_interval = self.interval_combo.currentText()
+
+        df = self.fetch_market_data(self.current_ticker, self.current_period, self.current_interval, force_refresh=force_refresh)
+        if df.empty:
+            self.log.append(f"No data for {self.current_ticker}")
+            return
+
+        self.current_df = df
+        self.render_chart(df)
+        self.update_main_profile()
+
+        signal, details = self.compute_signal(df)
+        price = df["Close"].iloc[-1]
+        now_txt = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
+        self.header.setText(f"{self.current_ticker} | {price:.2f} | Signal: {signal} | {now_txt}")
+        self.log.append(f"[{now_txt}] {self.current_ticker} {signal} close={price:.2f}")
+        self.log.append(details)
+        self.persist_market_snapshot(signal, price)
+
+    def on_indicator_change(self):
+        for key, cb in self.indicator_boxes.items():
+            self.indicator_state[key] = cb.isChecked()
+        if not self.current_df.empty:
+            self.render_chart(self.current_df)
+
+    def render_chart(self, df):
+        self.chart_widget.clear()
+        df = df.tail(300).copy().reset_index(drop=True)
+        x = np.arange(len(df))
+
+        ax_price = self.chart_widget.addPlot(row=0, col=0); ax_price.showGrid(x=True, y=True, alpha=0.2)
+        candles = CandlestickItem()
+        candles.set_data([(i, float(r.Open), float(r.High), float(r.Low), float(r.Close)) for i, r in df.iterrows()])
+        ax_price.addItem(candles)
+
+        close, high, low, vol = df["Close"], df["High"], df["Low"], df["Volume"].fillna(0)
+        if self.indicator_state["EMA20"]:
+            ax_price.plot(x, close.ewm(span=20).mean(), pen=pg.mkPen("#f6a500", width=1.2))
+        if self.indicator_state["EMA50"]:
+            ax_price.plot(x, close.ewm(span=50).mean(), pen=pg.mkPen("#4ac6ff", width=1.2))
+        if self.indicator_state["SMA20"]:
+            ax_price.plot(x, close.rolling(20).mean(), pen=pg.mkPen("#b4ff39", width=1.2))
+        if self.indicator_state["SMA50"]:
+            ax_price.plot(x, close.rolling(50).mean(), pen=pg.mkPen("#f28bd3", width=1.2))
+        if self.indicator_state["BOLL"]:
+            mid = close.rolling(20).mean(); std = close.rolling(20).std()
+            ax_price.plot(x, mid + 2 * std, pen=pg.mkPen("#9ea9b7", width=1.0))
+            ax_price.plot(x, mid - 2 * std, pen=pg.mkPen("#9ea9b7", width=1.0))
+        if self.indicator_state["VWAP"]:
+            v = vol.replace(0, np.nan); typical = (high + low + close) / 3
+            vwap = (typical * v).cumsum() / v.cumsum()
+            ax_price.plot(x, vwap, pen=pg.mkPen("#ff8855", width=1.2))
+        if self.indicator_state["ATR"]:
+            atr = self.compute_atr(df, period=14)
+            ax_price.plot(x, close + atr, pen=pg.mkPen("#6ac4ff", width=0.9, style=Qt.DotLine))
+            ax_price.plot(x, close - atr, pen=pg.mkPen("#6ac4ff", width=0.9, style=Qt.DotLine))
+
+        # line logic and signals
+        top = high.tail(80).max(); bottom = low.tail(80).min(); mid = (top + bottom) / 2
+        ax_price.addLine(y=top, pen=pg.mkPen("#ff4d5a", width=1.1, style=Qt.DashLine))
+        ax_price.addLine(y=bottom, pen=pg.mkPen("#00d1b2", width=1.1, style=Qt.DashLine))
+        ax_price.addLine(y=mid, pen=pg.mkPen("#9ea9b7", width=1.0, style=Qt.DotLine))
+        slope, intercept = np.polyfit(x[-80:], close.tail(80), 1)
+        ax_price.plot(x, slope * x + intercept, pen=pg.mkPen("#c48bff", width=1.0))
+
+        buy_pts, sell_pts = self.compute_line_entry_points(df)
+        for x_pos, y_pos, _ in buy_pts:
+            arrow = pg.ArrowItem(pos=(x_pos, y_pos), angle=-90, headLen=12, tailLen=10, brush="#00d1b2", pen=pg.mkPen("#00d1b2"))
+            ax_price.addItem(arrow)
+        for x_pos, y_pos, _ in sell_pts:
+            arrow = pg.ArrowItem(pos=(x_pos, y_pos), angle=90, headLen=12, tailLen=10, brush="#ff4d5a", pen=pg.mkPen("#ff4d5a"))
+            ax_price.addItem(arrow)
+
+        ax_vol = self.chart_widget.addPlot(row=1, col=0); ax_vol.showGrid(x=True, y=True, alpha=0.15)
+        vol_colors = ["#00d1b2" if c >= o else "#ff4d5a" for c, o in zip(df["Close"], df["Open"])]
+        for i, v in enumerate(vol):
+            ax_vol.addItem(pg.BarGraphItem(x=[i], height=[float(v)], width=0.7, brush=vol_colors[i]))
+
+        row = 2
+        if self.indicator_state["MACD"]:
+            macd, sig, hist = self.compute_macd(df)
+            ax_macd = self.chart_widget.addPlot(row=row, col=0); ax_macd.showGrid(x=True, y=True, alpha=0.15)
+            ax_macd.plot(x, macd, pen=pg.mkPen("#00b8ff", width=1.1))
+            ax_macd.plot(x, sig, pen=pg.mkPen("#ff8a00", width=1.1))
+            for i, h in enumerate(hist):
+                ax_macd.addItem(pg.BarGraphItem(x=[i], height=[float(h)], width=0.6, brush="#00d1b2" if h >= 0 else "#ff4d5a"))
+            row += 1
+
+        if self.indicator_state["RSI"]:
+            rsi = self.compute_rsi(df)
+            ax_rsi = self.chart_widget.addPlot(row=row, col=0); ax_rsi.showGrid(x=True, y=True, alpha=0.15)
+            ax_rsi.plot(x, rsi, pen=pg.mkPen("#9f7fff", width=1.1))
+            ax_rsi.addLine(y=70, pen=pg.mkPen("#ff4d5a", style=Qt.DashLine))
+            ax_rsi.addLine(y=30, pen=pg.mkPen("#00d1b2", style=Qt.DashLine))
+            row += 1
+
+        if self.indicator_state["STOCH"]:
+            k, d = self.compute_stochastic(df, 14, 3)
+            ax_st = self.chart_widget.addPlot(row=row, col=0); ax_st.showGrid(x=True, y=True, alpha=0.15)
+            ax_st.plot(x, k, pen=pg.mkPen("#ffd166", width=1.0))
+            ax_st.plot(x, d, pen=pg.mkPen("#06d6a0", width=1.0))
+            ax_st.addLine(y=80, pen=pg.mkPen("#ff4d5a", style=Qt.DashLine))
+            ax_st.addLine(y=20, pen=pg.mkPen("#00d1b2", style=Qt.DashLine))
+            row += 1
+
+        if self.indicator_state["ADX"]:
+            adx, pdi, mdi = self.compute_adx(df, 14)
+            ax_adx = self.chart_widget.addPlot(row=row, col=0); ax_adx.showGrid(x=True, y=True, alpha=0.15)
+            ax_adx.plot(x, adx, pen=pg.mkPen("#f6a500", width=1.1))
+            ax_adx.plot(x, pdi, pen=pg.mkPen("#00d1b2", width=1.0))
+            ax_adx.plot(x, mdi, pen=pg.mkPen("#ff4d5a", width=1.0))
+            ax_adx.addLine(y=20, pen=pg.mkPen("#9ea9b7", style=Qt.DashLine))
+
+        self.chart_widget.ci.layout.setRowStretchFactor(0, 4)
+
+    def _build_main_ai_context(self):
+        df = self.current_df if self.current_df is not None else pd.DataFrame()
+        info = self.fetch_ticker_info(self.current_ticker)
+        votes = self.indicator_votes(df) if not df.empty else {}
+        context = {
+            "ticker": self.current_ticker,
+            "price_last": float(df["Close"].iloc[-1]) if not df.empty else None,
+            "indicator_votes": votes,
+            "line_signal": self.line_signal(df) if not df.empty else "NEUTRAL",
+            "line_coords": {
+                "top": float(df["High"].tail(80).max()) if not df.empty and len(df) >= 80 else None,
+                "bottom": float(df["Low"].tail(80).min()) if not df.empty and len(df) >= 80 else None,
+            },
+            "profile": {
+                "sector": info.get("sector"),
+                "industry": info.get("industry"),
+                "marketCap": info.get("marketCap"),
+                "trailingPE": info.get("trailingPE"),
+                "forwardPE": info.get("forwardPE"),
+                "recommendationKey": info.get("recommendationKey"),
+            },
+        }
+        return context
+
+    def ask_ai_main(self):
+        prompt = self.chat_input_main.text().strip()
+        if not prompt:
+            return
+
+        # reuse StockDetails-style key loader semantics
+        api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if not api_key:
+            ensure_openai_key_file()
+            try:
+                with open(OPENAI_KEY_FILE, "r", encoding="utf-8") as fh:
+                    for raw in fh:
+                        line = raw.strip()
+                        if not line or line.startswith("#"):
+                            continue
+                        if line.upper().startswith("OPENAI_API_KEY") and "=" in line:
+                            api_key = line.split("=", 1)[1].strip().strip('"').strip("'")
+                            break
+                        if line.startswith("sk-"):
+                            api_key = line
+                            break
+            except Exception:
+                api_key = ""
+
+        if not api_key or api_key in {"sk-", "sk-..."}:
+            self.chat_history_main.append(f"[System] Invalid API key. Put OPENAI_API_KEY=sk-... in {OPENAI_KEY_FILE}")
+            return
+
+        context = self._build_main_ai_context()
+        payload = {
+            "model": "gpt-4o-mini",
+            "messages": [
+                {"role": "system", "content": "You are a trading assistant. Use only data from app context. External web use only for checking news consistency."},
+                {"role": "user", "content": f"Context:\n{json.dumps(context, ensure_ascii=False, default=str)[:12000]}\n\nQuestion:\n{prompt}"},
+            ],
+            "temperature": 0.2,
+        }
+        req = request.Request(
+            "https://api.openai.com/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+            method="POST",
+        )
+
+        self.chat_history_main.append(f"[You] {prompt}")
+        try:
+            with request.urlopen(req, timeout=45) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            ans = data.get("choices", [{}])[0].get("message", {}).get("content", "No answer")
+        except Exception as exc:
+            ans = f"Request failed: {exc}"
+        self.chat_history_main.append(f"[AI] {ans}")
+        self.chat_input_main.clear()
+
+    def persist_market_snapshot(self, signal, price):
+        os.makedirs(CFG_FOLDER, exist_ok=True)
+        path = os.path.join(CFG_FOLDER, "market_snapshot.csv")
+        row = {
+            "timestamp": datetime.utcnow().isoformat(),
+            "ticker": self.current_ticker,
+            "period": self.current_period,
+            "interval": self.current_interval,
+            "close": price,
+            "signal": signal,
+        }
+        if os.path.exists(path):
+            frame = pd.read_csv(path)
+            frame = pd.concat([frame, pd.DataFrame([row])], ignore_index=True)
         else:
-            if self.fm_if_use_macd_tendention == 'True':
-                macd_tendention()
-            else:
-                macd_signal_list.append('Neutral')
-
-        #        Передача сигналу в Main MACD Signal
-        self.main_signal_macd = macd_signal_list
-        return macd_signal_list
-
-    def check_rsi(self):
-        diff = self.df.Close.diff().values
-        gains = diff
-        losses = -diff
-        with np.errstate(invalid='ignore'):
-            gains[(gains < 0) | np.isnan(gains)] = 0.0
-            losses[(losses <= 0) | np.isnan(losses)] = 1e-10  # we don't want divide by zero/NaN
-        n = self.period_rsi
-        m = (n - 1) / n
-        ni = 1 / n
-        g = gains[n] = np.nanmean(gains[:n])
-        l_number = losses[n] = np.nanmean(losses[:n])
-        gains[:n] = losses[:n] = np.nan
-        for i, v in enumerate(gains[n:], n):
-            g = gains[i] = ni * v + m * g
-        for i, v in enumerate(losses[n:], n):
-            l_number = losses[i] = ni * v + m * l_number
-        rs = gains / losses
-        rsi = (100 - (100 / (1 + rs[-1])))
-        list_rsi = (100 - (100 / (1 + rs[-5:])))
-        return rsi, list_rsi
-
-    def main_rsi_func(self):
-        # reset label text
-        signal_list_rsi = []
-        self.main_signal_rsi = signal_list_rsi
-
-        self.label_rsi_tendetion_ansver.setText('Neutral')
-        self.label_where_rsi_ansver.setText('Neutral')
-
-        points = self.check_rsi()[1]
-
-        # Check of values
-        def where_rsi_func():
-            if self.check_rsi()[0] > self.overbought:
-                if self.if_use_where_is_rsi == 'True':
-                    self.label_where_rsi_ansver.setText('RSI overbought')
-                    signal_list_rsi.append('Sell')
-                if self.fm_if_use_where_is_rsi == 'True':
-                    signal_list_rsi.append('Sell')
-                return 'Sell'
-            else:
-                if self.check_rsi()[0] < self.oversold:
-                    # print(self.oversold)
-                    if self.if_use_where_is_rsi == 'True':
-                        self.label_where_rsi_ansver.setText('RSI oversold')
-                        signal_list_rsi.append('Buy')
-                    if self.fm_if_use_where_is_rsi == 'True':
-                        signal_list_rsi.append('Buy')
-                    return 'Buy'
-                else:
-                    signal_list_rsi.append('Neutral')
-
-        def rsi_tendention_func():
-            if tendetion_split(points)[-1][0] > tendetion_split(points)[-1][-1]:
-                if self.if_use_rsi_tendention == 'True':
-                    self.label_rsi_tendetion_ansver.setText('Value RSI falling')
-                    signal_list_rsi.append('Sell')
-                if self.fm_if_use_rsi_tendention == 'True':
-                    signal_list_rsi.append('Sell')
-                return 'Sell'
-            else:
-                if self.if_use_rsi_tendention == 'True':
-                    self.label_rsi_tendetion_ansver.setText('Value RSI rising')
-                    signal_list_rsi.append('Buy')
-                if self.fm_if_use_rsi_tendention == 'True':
-                    signal_list_rsi.append('Buy')
-                return 'Buy'
-
-        if self.if_use_where_is_rsi == 'True':
-            where_rsi_func()
-        else:
-            if self.fm_if_use_where_is_rsi == 'True':
-                where_rsi_func()
-            else:
-                signal_list_rsi.append('Neutral')
-
-        if self.if_use_rsi_tendention == 'True':
-            rsi_tendention_func()
-        else:
-            if self.fm_if_use_rsi_tendention == 'True':
-                rsi_tendention_func()
-            else:
-                signal_list_rsi.append('Neutral')
-
-        # print(self.overbought)
-        # print(self.check_rsi()[0])
-        # print(self.oversold)
-        # print(self.main_signal_rsi)
-        # Запис списку, щоб потім можна було з ним працювати поза функцією
-
-        self.main_signal_rsi = signal_list_rsi
-
-        return signal_list_rsi
-
-    def main_line_func(self):
-
-        self.lines()
-        y_price_list = []
-        x_date_list = []
-        top_line_diff = []
-        bottom_line_diff = []
-        self.y_price_list = []
-        self.top_line_y = []
-        self.bot_line_y = []
-
-        self.label_lines_ansver.setText('Neutral')
-        proof_period = self.line_settings['Proof period']
-        near_line_value = self.line_settings['Range between']
-
-        def find_y_coords(x_find):
-
-            t_data = (self.top_line_start[1] - self.top_line_end[1]) / (self.top_line_start[0] - self.top_line_end[0])
-            b_data = (self.bottom_line_start[1] - self.bottom_line_end[1]) / (
-                    self.bottom_line_start[0] - self.bottom_line_end[0])
-            top_y = t_data * (x_find - self.top_line_start[0]) + self.top_line_start[1]
-            bot_y = b_data * (x_find - self.bottom_line_start[0]) + self.bottom_line_start[1]
-            return top_y, bot_y
-
-        # Отримання списків з цінами (y координати) та порядковим номером (x координати)
-        for i in range(10):
-            if i == 0:
-                continue
-            value = len(self.df['Close'])
-            x_date_list.append((value + 1) - i)
-            y_price_list.append(self.df['Close'][-i])
-
-        y_price_list.reverse()
-        x_date_list.reverse()
-
-        self.y_price_list = y_price_list
-
-        # Отримання списків з різницями між ціною та лініями
-        for x, r in zip(x_date_list, range(len(x_date_list))):
-            top_line_diff.append(find_y_coords(x)[0] - y_price_list[r])
-            self.top_line_y.append(find_y_coords(x)[0])
-            # print('TOP: Координати лінії ', find_y_coords(x)[0], "Координати ціни ", y_price_list[r], 'Різниця ',
-            #       find_y_coords(x)[0] - y_price_list[r])
-            bottom_line_diff.append(find_y_coords(x)[1] - y_price_list[r])
-            self.bot_line_y.append(find_y_coords(x)[1])
-            # print('BOT: Координати лінії ', find_y_coords(x)[1], "Координати ціни ", y_price_list[r], 'Різниця ',
-            #       find_y_coords(x)[1] - y_price_list[r])
-
-        if self.if_use_lines == 'True':
-            self.price_near_line(top_line_diff, bottom_line_diff, proof_period, near_line_value)
-
-        else:
-            self.main_signal_lines = []
-
-        if self.fm_if_use_lines == 'True':
-            self.price_near_line(top_line_diff, bottom_line_diff, proof_period, near_line_value)
-
-        return self.main_signal_lines
-
-    def price_near_line(self, top_line_diff, bottom_line_diff, proof, near_value):
-
-        result_top = False
-        result_bot = False
-
-        lines_signal_list = []
-        self.textBrowser_all_info.setText('_Hello trader__')
-
-        all_value_top = tendetion_split(top_line_diff)
-        value_for_rebound_split_top = all_value_top[-2:]
-        value_for_fake_rebound_split_top = all_value_top[-2:]
-
-        rebound_tendention_recognize_top = tendention_recognize(value_for_rebound_split_top)
-        fake_rebount_tendention_recognize_top = tendention_recognize(value_for_fake_rebound_split_top)
-
-        all_value_bottom = tendetion_split(bottom_line_diff)
-
-        value_for_rebound_split_bottom = all_value_bottom[-2:]
-        value_for_fake_rebound_split_bottom = all_value_bottom[-2:]
-
-        rebound_tendention_recognize_bottom = tendention_recognize(value_for_rebound_split_bottom)
-        fake_rebount_tendention_recognize_bottom = tendention_recognize(value_for_fake_rebound_split_top)
-
-        top_y = self.top_new_line_end[1]
-        bot_y = self.bottom_new_line_end[1]
-        price_y = self.df['Close'][-1]
-        where_price = None
-
-        price = tendetion_split(self.y_price_list)[-2:]
-        price_value = price[-1][0]
-        index_price = (self.y_price_list.index(price_value))
-        procent_top = (self.top_line_y[index_price] * near_value / 100)
-        top_value = self.top_line_y[index_price] - procent_top
-        procent_bot = self.bot_line_y[index_price] * near_value / 100
-        bot_value = self.bot_line_y[index_price] + procent_bot
-
-        if price_value > top_value:
-            result_top = True
-
-        if price_value < bot_value:
-            result_bot = True
-
-        if top_y > price_y > bot_y:
-            self.textBrowser_all_info.append(f'Ціна в торговому діапазоні {self.company_name}')
-            if self.if_use_lines == 'True':
-                self.label_lines_ansver.setText('The price is in the corridor')
-                where_price = 'Midle'
-            if self.fm_if_use_lines == 'True':
-                self.fm_line_special = ['The price is in the corridor']
-                where_price = 'Midle'
-
-        if price_y > top_y:
-            self.textBrowser_all_info.append(f'Ціна над лінією опору {self.company_name}')
-            if self.if_use_lines == 'True':
-                self.label_lines_ansver.setText('The price is above the resistance line')
-                where_price = 'Up'
-            if self.fm_line_special == 'True':
-                self.fm_line_special = ['The price is above the resistance line']
-                where_price = 'Up'
-
-        if price_y < bot_y:
-            if self.if_use_lines == 'True':
-                self.label_lines_ansver.setText('The price is below the support line')
-                where_price = 'Down'
-            if self.fm_if_use_lines == 'True':
-                self.fm_line_special = ['The price is below the support line']
-                where_price = 'Down'
-
-        if rebound_tendention_recognize_top[-1] == 'Down':
-            if result_top and value_for_rebound_split_top[-1][-1] > 0:
-                if self.if_use_lines == 'True':
-                    self.textBrowser_all_info.append(f'Ціна наближається до лінії з низу вверх {self.company_name} ')
-                    self.label_lines_ansver.setText('The price is approaching the resistance line')
-                    lines_signal_list.append('Neutral')
-                if self.fm_if_use_lines == 'True':
-                    self.fm_line_special = ['The price is approaching the resistance line']
-
-        if rebound_tendention_recognize_bottom[-1] == 'Up':
-            if result_bot and value_for_rebound_split_bottom[-1][-1] < 0:
-                if self.if_use_lines == 'True':
-                    self.label_lines_ansver.setText('The price is approaching the support line')
-                    self.textBrowser_all_info.append(f'Ціна наближається до лінії зверху вниз {self.company_name}')
-                    lines_signal_list.append('Neutral')
-                if self.fm_if_use_lines == 'True':
-                    self.fm_line_special = ['The price is approaching the support line']
-
-        if rebound_tendention_recognize_top[0] == 'Down':
-            if min(value_for_rebound_split_top[0]) and min(value_for_rebound_split_top[1]) > 0:
-                if min(value_for_rebound_split_top[0]) == value_for_rebound_split_top[0][-1]:
-                    if result_top:
-                        if proof <= len(value_for_rebound_split_top[1]) < proof + 2:
-                            if where_price == 'Midle':
-                                if self.if_use_lines == 'True':
-                                    self.textBrowser_all_info.append(
-                                        f'Відскок від лінії опору вниз {self.company_name}')
-                                    self.label_lines_ansver.setText('Bounce from the resistance line')
-                                    lines_signal_list.append('Sell')
-                                if self.fm_if_use_lines == 'True':
-                                    self.fm_line_special = ['Bounce from the resistance line']
-
-        def new_proof_bot():
-            index_plus = find_plus_index(value_for_fake_rebound_split_bottom[-1], 1)[-1]
-            len_value_b = len(value_for_rebound_split_bottom[-1]) - 1
-            result_bot = len_value_b - index_plus
-            return result_bot
-
-        def new_proof_top():
-            index_minus = find_minus_index(value_for_rebound_split_top[-1], 1)[-1]
-            len_value = len(value_for_rebound_split_top[-1]) - 1
-            result_p_t = len_value - index_minus
-            return result_p_t
-
-        if rebound_tendention_recognize_bottom[0] == 'Up':
-            if max(value_for_rebound_split_bottom[0]) and max(value_for_rebound_split_bottom[1]) < 0:
-                if max(value_for_rebound_split_bottom[0]) == value_for_rebound_split_bottom[0][-1]:
-                    if result_bot:
-                        if len(value_for_rebound_split_bottom[1]) >= proof and len(value_for_rebound_split_top[1]) \
-                                < proof + 2:
-                            if self.if_use_lines == 'True':
-                                self.textBrowser_all_info.append(
-                                    f'Відскок від лінії підтримки вверх {self.company_name}')
-                                self.label_lines_ansver.setText('Bounce from the support line')
-                                lines_signal_list.append('Buy')
-                            if self.fm_if_use_lines == 'True':
-                                self.fm_line_special = ['Bounce from the support line']
-
-        if fake_rebount_tendention_recognize_top[0] == 'Down':
-            if where_price == 'Midle':
-                for i in range(len(value_for_fake_rebound_split_top)):
-                    for x in value_for_fake_rebound_split_top[i]:
-                        if x < 0:
-                            if value_for_fake_rebound_split_top[0][0] > 0 and \
-                                    value_for_fake_rebound_split_top[-1][-1] > 0:
-                                if proof <= new_proof_top() <= proof + 2:
-                                    if self.if_use_lines == 'True':
-                                        self.textBrowser_all_info.append(
-                                            'Фейковий пробой лінії ціною з низу вверх, ціна '
-                                            f'повернулась вниз під лінію {self.company_name}')
-                                        self.label_lines_ansver.setText('Fake breakdown resistance line')
-                                        lines_signal_list.append('Sell')
-                                        break
-                                    if self.fm_if_use_lines == 'True':
-                                        self.fm_line_special = ['Fake breakdown resistance line']
-                                    break
-                    break
-
-        if rebound_tendention_recognize_top[0] == 'Down':
-            if where_price == 'Up':
-                plus_index = find_plus_index(value_for_rebound_split_top[1], 1)
-                if len(plus_index) >= 1:
-                    result = if_value_after_is_negative(value_for_rebound_split_top[1], plus_index)
-                    if result:
-                        value = len(value_for_rebound_split_top[1])
-                        value_2 = value - (plus_index[-1] + 1)
-                        if proof <= value_2 <= proof + 2:
-                            if self.if_use_lines == 'True':
-                                self.textBrowser_all_info.append(f'Пробой лінія опору {self.company_name}')
-                                self.label_lines_ansver.setText('Breakdown resistance line')
-                                lines_signal_list.append('Buy')
-                            if self.fm_if_use_lines == 'True':
-                                self.fm_line_special = ['Breakdown resistance line']
-
-        if rebound_tendention_recognize_bottom[0] == 'Down':
-            if where_price == 'Down':
-                minus_index = find_minus_index(value_for_rebound_split_bottom[1], 1)
-                if len(minus_index) >= 1:
-                    result_b = if_value_after_is_positive(value_for_rebound_split_bottom[1], minus_index)
-                    if result_b:
-                        value_b = len(value_for_rebound_split_bottom[1])
-                        value_b_2 = value_b - (minus_index[-1] + 1)
-                        if proof <= value_b_2 <= proof + 2:
-                            if self.if_use_lines == 'True':
-                                self.textBrowser_all_info.append(f'Пробой лінії підтримки  {self.company_name}')
-                                self.label_lines_ansver.setText('Breakdown support line')
-                                lines_signal_list.append('Sell')
-                            if self.fm_if_use_lines == 'True':
-                                self.fm_line_special = ['Breakdown support line']
-
-        if fake_rebount_tendention_recognize_bottom[0] == 'Up':
-            if where_price == 'Midle':
-                for i in range(len(value_for_fake_rebound_split_bottom)):
-                    for x in value_for_fake_rebound_split_bottom[i]:
-                        if x > 0:
-                            if value_for_fake_rebound_split_bottom[0][0] < 0 and \
-                                    value_for_fake_rebound_split_bottom[-1][-1] < 0:
-                                if proof <= new_proof_bot() <= proof + 2:
-                                    if self.if_use_lines == 'True':
-                                        self.textBrowser_all_info.append('Фейковий пробой лінію ціною з верху вниз, '
-                                                                         'ціна '
-                                                                         f'повернулась вверх над лінією {self.company_name}')
-                                        self.label_lines_ansver.setText('Fake breakdown support line')
-                                        lines_signal_list.append('Buy')
-                                        break
-                                    if self.fm_if_use_lines == 'True':
-                                        self.fm_line_special = ['Fake breakdown support line']
-                        break
-
-        # print(top_y)
-        # print(price_y)
-        # print(bot_y)
-
-        if len(lines_signal_list) < 1:
-            lines_signal_list.append('Neutral')
-
-        if len(self.fm_line_special) < 1:
-            self.fm_line_special.append('Neutral')
-
-        self.main_signal_lines = lines_signal_list
-        return lines_signal_list
-
-    def main_ema_func(self):
-        signal_ema_list = []
-        self.label_trend_direction_ansver.setText('Neutral')
-        self.label_trend_ratio_ansver.setText('Neutral')
-        self.ema200 = self.df.Close.ewm(span=200).mean()
-
-        self.main_signal_ema = 'Neutral'
-
-        # Trend ratio
-        pos, neg = 0, 0
-        size = len(self.df['Close'])
-        for p, ema in zip(self.df['Close'], self.ema200):
-            if p > ema:
-                pos += 1
-            else:
-                neg += 1
-
-        def ema_func_check():
-            if self.df['Close'][-1] < self.ema200[-1]:
-                signal_ema_list.append('Sell')
-                if self.if_use_ema == 'True':
-                    self.label_trend_direction_ansver.setText('Down')
-            else:
-                signal_ema_list.append('Buy')
-                if self.if_use_ema == 'True':
-                    self.label_trend_direction_ansver.setText('UP')
-
-        trend_ratio = round(pos * 100 / size, 2)
-        str_trend_ration = str(trend_ratio)
-        self.trend_ratio = trend_ratio
-
-        if self.if_use_ema == 'True':
-            self.label_trend_ratio_ansver.setText(str_trend_ration)
-
-        if self.if_use_ema == 'True':
-            ema_func_check()
-        else:
-            if self.fm_if_use_ema == 'True':
-                ema_func_check()
-            else:
-                signal_ema_list.append('Neutral')
-
-        # Запис списку, щоб потім можна було з ним працювати поза функцією
-        self.main_signal_ema = signal_ema_list
-        return signal_ema_list
-
-    def if_you_use_function_func(self):
-
-        if self.checkBox_where_is_macd.isChecked():
-            self.if_use_where_is_macd = 'True'
-            self.label_where_macd_ansver.setEnabled(True)
-            self.label_where_macd_question.setEnabled(True)
-        else:
-            self.if_use_where_is_macd = 'False'
-            self.label_where_macd_ansver.setEnabled(False)
-            self.label_where_macd_question.setEnabled(False)
-
-        if self.checkBox_macd_cross.isChecked():
-            self.if_use_macd_cross = 'True'
-            self.label_macd_cross_ansver.setEnabled(True)
-            self.label_macd_cross_question.setEnabled(True)
-        else:
-            self.if_use_macd_cross = 'False'
-            self.label_macd_cross_ansver.setEnabled(False)
-            self.label_macd_cross_question.setEnabled(False)
-
-        if self.checkBox_macd_tendention.isChecked():
-            self.if_use_macd_tendention = 'True'
-            self.label_macd_tendetion_ansver.setEnabled(True)
-            self.label_macd_tendetion_question.setEnabled(True)
-        else:
-            self.if_use_macd_tendention = 'False'
-            self.label_macd_tendetion_ansver.setEnabled(False)
-            self.label_macd_tendetion_question.setEnabled(False)
-
-        if self.checkBox_where_is_rsi.isChecked():
-            self.if_use_where_is_rsi = 'True'
-            self.label_where_rsi_question.setEnabled(True)
-            self.label_where_rsi_ansver.setEnabled(True)
-        else:
-            self.if_use_where_is_rsi = 'False'
-            self.label_where_rsi_ansver.setEnabled(False)
-            self.label_where_rsi_question.setEnabled(False)
-
-        if self.checkBox_rsi_value_tendention.isChecked():
-            self.if_use_rsi_tendention = 'True'
-            self.label_rsi_tendetion_question.setEnabled(True)
-            self.label_rsi_tendetion_ansver.setEnabled(True)
-        else:
-            self.if_use_rsi_tendention = 'False'
-            self.label_rsi_tendetion_question.setEnabled(False)
-            self.label_rsi_tendetion_ansver.setEnabled(False)
-
-        if self.checkBox_line.isChecked():
-            self.if_use_lines = 'True'
-            self.label_lines_question.setEnabled(True)
-            self.label_lines_ansver.setEnabled(True)
-        else:
-            self.if_use_lines = 'False'
-            self.label_lines_question.setEnabled(False)
-            self.label_lines_ansver.setEnabled(False)
-
-        if self.checkBox_trend_direction.isChecked():
-            self.if_use_ema = 'True'
-            self.label_trend_direction_question.setEnabled(True)
-            self.label_trend_direction_ansver.setEnabled(True)
-        else:
-            self.if_use_ema = 'False'
-            self.label_trend_direction_question.setEnabled(False)
-            self.label_trend_direction_ansver.setEnabled(False)
-
-    def main_signal_func(self):
-        main_signal_list = []
-        main_marker = None
-        self.textBrowser_all_info.setText('_Hello_trader_')
-        #
-        for i in self.main_signal_ema:
-            main_signal_list.append(i)
-        #
-        for i in self.main_signal_macd:
-            main_signal_list.append(i)
-
-        for i in self.main_signal_rsi:
-            main_signal_list.append(i)
-
-        for i in self.main_signal_lines:
-            main_signal_list.append(i)
-
-        buy_marker = None
-        sell_marker = None
-        # neutral_marker = None
-
-        for i in main_signal_list:
-            if i == 'Sell':
-                sell_marker = 'Sell'
-            else:
-                if i == 'Buy' or i == 'Neutral':
-                    sell_marker = None
-                    break
-
-        for i in main_signal_list:
-            if i == 'Buy':
-                buy_marker = 'Buy'
-            else:
-                if i == 'Sell' or i == 'Neutral':
-                    buy_marker = None
-                    break
-
-        if sell_marker == 'Sell':
-            main_marker = 'Sell'
-
-        if buy_marker == 'Buy':
-            main_marker = 'Buy'
-
-        self.label_main_signal.setText(main_marker)
-
-        com_name = 'Ticker name: ' + self.company_name + " "
-        price_now = 'Price: ' + str(self.df['Close'][-1]) + " "
-        today = 'Today: ' + str(date.today()) + " "
-        interval = 'Interval: ' + str(self.comboBox_interval.currentText()) + " "
-        period = 'Period: ' + str(self.comboBox_period.currentText()) + " "
-        direction = 'Trend direction: ' + self.label_trend_direction_ansver.text()
-        where_is_macd = 'Where is MACD: ' + self.label_where_macd_ansver.text()
-        macd_cross = 'MACD Cross?: ' + self.label_macd_cross_ansver.text()
-        macd_tendetion = 'MACD value tendention: ' + self.label_macd_tendetion_ansver.text()
-        where_is_rsi = 'Where is RSI: ' + self.label_where_rsi_ansver.text()
-        rsi_tendention = 'RSI value tendention: ' + self.label_rsi_tendetion_ansver.text()
-        line = 'Trend line information: ' + self.label_lines_ansver.text()
-        top_line = 'Resisnace line candles: ' + str(self.line_settings['Resistance candles'])
-        bot_line = 'Support line candles: ' + str(self.line_settings['Support candles'])
-        range_between = 'Near line range: ' + str(self.line_settings['Range between'])
-        text = 'Not a trading recommendation'
-
-        my_list = [com_name, price_now, today, interval, period, top_line, bot_line, range_between]
-        user_list = [today, com_name, price_now, interval, direction, where_is_macd, macd_cross, macd_tendetion,
-                     where_is_rsi,
-                     rsi_tendention, line, text]
-        for i in user_list:
-            self.textBrowser_all_info.append(i)
-
-        if sell_marker is None and buy_marker is None:
-            self.label_main_signal.setText('Neutral')
-
-        # print(self.main_signal_ema, 'EMA')
-        # print(self.main_signal_macd, 'MACD')
-        # print(self.main_signal_rsi, 'RSI')
-        # print(self.main_signal_lines, 'LINES')
-        return main_marker
-
-    def wnd_open_settings(self):
-        wnd = self.subwindows['setting']
-        wnd.form = QtWidgets.QWidget()
-        wnd.ui = Ui_Settings_form()
-
-        wnd.ui.setupUi(wnd.form)
-        wnd.form.show()
-
-        def load_prev_settings():
-            # RSI
-            wnd.ui.horizontalSlider_period_rsi.setValue(self.rsi_settings['Period'])
-            wnd.ui.spinBox_overbought.setValue(self.rsi_settings['Overbought'])
-            wnd.ui.spinBox_oversold.setValue(self.rsi_settings['Oversold'])
-            # MACD
-            wnd.ui.spinBox_ema_1.setValue(self.macd_settings['1EMA'])
-            wnd.ui.spinBox_ema_2.setValue(self.macd_settings['2EMA'])
-            wnd.ui.spinBox_signal_line.setValue(self.macd_settings['Signal line'])
-            wnd.ui.horizontalSlider_range_of_search.setValue(self.macd_settings['When MACD cross'])
-            wnd.ui.horizontalSlider_proof_period.setValue(self.macd_settings['Proof period MACD'])
-            wnd.ui.horizontalSlider_range_to_last_crossing.setValue(self.macd_settings['Range to last crossing'])
-            # Lines
-            wnd.ui.horizontalSlider_range_between_price_and_line.setValue(self.line_settings['Range between'])
-            wnd.ui.horizontalSlider_proof_period_lines.setValue(self.line_settings['Proof period'])
-            wnd.ui.horizontalSlider_candles_top.setValue(self.line_settings['Resistance candles'])
-            wnd.ui.horizontalSlider_candles_support.setValue(self.line_settings['Support candles'])
-            wnd.ui.comboBox_resistance.setCurrentText(self.line_settings['Resistance price'])
-            wnd.ui.comboBox_support.setCurrentText(self.line_settings['Support price'])
-            # Додавання значень в ComboBOX
-            set_text_cb()
-
-        def save_settings():
-            self.macd_settings['1EMA'] = wnd.ui.spinBox_ema_1.value()
-            self.macd_settings['2EMA'] = wnd.ui.spinBox_ema_2.value()
-            self.macd_settings['Signal line'] = wnd.ui.spinBox_signal_line.value()
-            self.macd_settings['When MACD cross'] = wnd.ui.horizontalSlider_range_of_search.value()
-            self.macd_settings['Proof period MACD'] = wnd.ui.horizontalSlider_proof_period.value()
-            self.macd_settings['Range to last crossing'] = wnd.ui.horizontalSlider_range_to_last_crossing.value()
-
-            self.rsi_settings['Period'] = wnd.ui.horizontalSlider_period_rsi.value()
-            self.rsi_settings['Overbought'] = wnd.ui.spinBox_overbought.value()
-            self.rsi_settings['Oversold'] = wnd.ui.spinBox_oversold.value()
-
-            self.line_settings['Range between'] = wnd.ui.horizontalSlider_range_between_price_and_line.value()
-            self.line_settings['Proof period'] = wnd.ui.horizontalSlider_proof_period_lines.value()
-            self.line_settings['Resistance candles'] = wnd.ui.horizontalSlider_candles_top.value()
-            self.line_settings['Support candles'] = wnd.ui.horizontalSlider_candles_support.value()
-            self.line_settings['Resistance price'] = wnd.ui.comboBox_resistance.currentText()
-            self.line_settings['Support price'] = wnd.ui.comboBox_support.currentText()
-            wnd.form.close()
-
-        def reset_value():
-            wnd.ui.spinBox_overbought.setValue(70)
-            wnd.ui.spinBox_oversold.setValue(30)
-            wnd.ui.horizontalSlider_period_rsi.setValue(14)
-            wnd.ui.spinBox_ema_1.setValue(12)
-            wnd.ui.spinBox_ema_2.setValue(26)
-            wnd.ui.spinBox_signal_line.setValue(9)
-
-            # wnd.form.close()
-
-        def set_label_text():
-            str_period = str(wnd.ui.horizontalSlider_period_rsi.value())
-            top_candles = str(wnd.ui.horizontalSlider_candles_top.value())
-            bot_candles = str(wnd.ui.horizontalSlider_candles_support.value())
-            range_between = str(wnd.ui.horizontalSlider_range_between_price_and_line.value())
-            proof_line = str(wnd.ui.horizontalSlider_proof_period_lines.value())
-            macd_r_o_s = str(wnd.ui.horizontalSlider_range_of_search.value())
-            proof_macd = str(wnd.ui.horizontalSlider_proof_period.value())
-            range_t_l_c = str(wnd.ui.horizontalSlider_range_to_last_crossing.value())
-
-            wnd.ui.label_period_rsi.setText('Period: ' + str_period)
-            wnd.ui.label_candles_resistance.setText('Resistance candles: ' + top_candles)
-            wnd.ui.label_candles_support.setText('Support candles: ' + bot_candles)
-            wnd.ui.label_range_between_price_and_line.setText('"Near" line range: ' + range_between)
-            wnd.ui.label_proof_period_lines.setText('Proof period: ' + proof_line)
-            wnd.ui.label_range_of_search.setText('Range of search: ' + macd_r_o_s)
-            wnd.ui.label_proof_period.setText('Proof period: ' + proof_macd)
-            wnd.ui.label_range_to_last_crossing.setText('Range to last crossing: ' + range_t_l_c)
-
-        def set_text_cb():
-            prices = ['Close', 'Open', 'High', 'Low']
-            for i in prices:
-                wnd.ui.comboBox_resistance.addItem(i)
-                wnd.ui.comboBox_support.addItem(i)
-
-        wnd.ui.horizontalSlider_period_rsi.valueChanged.connect(set_label_text)
-        wnd.ui.horizontalSlider_candles_top.valueChanged.connect(set_label_text)
-        wnd.ui.horizontalSlider_candles_support.valueChanged.connect(set_label_text)
-        wnd.ui.horizontalSlider_range_between_price_and_line.valueChanged.connect(set_label_text)
-
-        wnd.ui.horizontalSlider_range_of_search.valueChanged.connect(set_label_text)
-        wnd.ui.horizontalSlider_proof_period.valueChanged.connect(set_label_text)
-        wnd.ui.horizontalSlider_range_to_last_crossing.valueChanged.connect(set_label_text)
-        wnd.ui.horizontalSlider_proof_period_lines.valueChanged.connect(set_label_text)
-        wnd.ui.pushButton_save_settings.clicked.connect(save_settings)
-        wnd.ui.pushButton_reset.clicked.connect(reset_value)
-
-        load_prev_settings()
-
-    def journal_trade(self):
-        com_name = 'Ticker name: ' + self.company_name + " "
-        price_now = 'Price: ' + str(self.df['Close'][-1]) + " "
-        today = 'Today: ' + str(date.today()) + " "
-        interval = 'Interval: ' + str(self.comboBox_interval.currentText()) + " "
-        period = 'Period: ' + str(self.comboBox_period.currentText()) + " "
-        direction = 'Trend direction: ' + self.label_trend_direction_ansver.text()
-        where_is_macd = 'Where is MACD: ' + self.label_where_macd_ansver.text()
-        macd_cross = 'MACD Cross?: ' + self.label_macd_cross_ansver.text()
-        macd_tendetion = 'MACD value tendention: ' + self.label_macd_tendetion_ansver.text()
-        where_is_rsi = 'Where is RSI: ' + self.label_where_rsi_ansver.text()
-        rsi_tendention = 'RSI value tendention: ' + self.label_rsi_tendetion_ansver.text()
-        line = 'Trend line information: ' + self.label_lines_ansver.text()
-        top_line = 'Resisnace line candles: ' + str(self.line_settings['Resistance candles'])
-        bot_line = 'Support line candles: ' + str(self.line_settings['Support candles'])
-        range_between = 'Near line range: ' + str(self.line_settings['Range between'])
-        user_list = [today, com_name, price_now, interval, direction, where_is_macd, macd_cross, macd_tendetion,
-                     where_is_rsi,
-                     rsi_tendention, line]
-        print(user_list)
-
-
-if __name__ == '__main__':
+            frame = pd.DataFrame([row])
+        frame.tail(4000).to_csv(path, index=False)
+
+    def load_universe(self, source_name):
+        mapping = {
+            "Nasdaq": "nasdaq.csv",
+            "NYSE": "nyse.csv",
+            "S&P 500": "sp500.csv",
+            "Crypto": "Crypto (OPT Sharp Ratio).csv",
+            "Forex": "forex.csv",
+            "My list": "company_list.csv",
+        }
+        if source_name == "Top 200":
+            return DEFAULT_UNIVERSE
+        fname = mapping.get(source_name)
+        if not fname:
+            return DEFAULT_UNIVERSE
+        path = os.path.join(CFG_FOLDER, fname)
+        if not os.path.exists(path):
+            return DEFAULT_UNIVERSE
+        try:
+            df = pd.read_csv(path)
+        except Exception:
+            return DEFAULT_UNIVERSE
+        if "Symbol" not in df.columns:
+            return DEFAULT_UNIVERSE
+        return [str(x).strip().upper() for x in df["Symbol"].dropna().head(3000)]
+
+    def open_financial_statements(self):
+        ticker = self.ticker_edit.text().strip().upper() or self.current_ticker
+        wnd = FinancialStatementsWindow(self, ticker)
+        wnd.exec_()
+
+    def open_stock_window(self, ticker):
+        wnd = StockDetailsWindow(self, ticker, self.current_period, self.current_interval)
+        wnd.show()
+        self.child_windows.append(wnd)
+
+    def open_backtest(self):
+        wnd = BacktestWindow(self)
+        wnd.show()
+        self.child_windows.append(wnd)
+
+    def open_screener(self):
+        wnd = ScreenerWindow(self)
+        wnd.show()
+        self.child_windows.append(wnd)
+
+
+if __name__ == "__main__":
     app = QApplication(sys.argv)
-    myWin = MyWindow()
-    myWin.show()
+    pg.setConfigOptions(antialias=True, foreground="#d7deea", background="#0b111c")
+    window = BloombergTerminalWindow()
+    window.show()
     sys.exit(app.exec_())
