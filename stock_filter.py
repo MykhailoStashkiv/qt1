@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QTextBrowser,
     QScrollArea,
     QToolBox,
@@ -1890,6 +1891,15 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         votes = self.indicator_votes(df) if not df.empty else {}
         indicator_values = self.indicator_numeric_snapshot(df) if not df.empty else {}
         active_indicators = [k for k, v in self.indicator_state.items() if v]
+        valuation_snapshot = {
+            "currentPrice": info.get("currentPrice") or info.get("regularMarketPrice"),
+            "marketCap": info.get("marketCap"),
+            "trailingPE": info.get("trailingPE"),
+            "forwardPE": info.get("forwardPE"),
+            "priceToBook": info.get("priceToBook"),
+            "enterpriseToEbitda": info.get("enterpriseToEbitda"),
+            "dividendYield": info.get("dividendYield"),
+        }
         context = {
             "ticker": self.current_ticker,
             "price_last": float(df["Close"].iloc[-1]) if not df.empty else None,
@@ -1910,6 +1920,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
                 "forwardPE": info.get("forwardPE"),
                 "recommendationKey": info.get("recommendationKey"),
             },
+            "valuation_snapshot": valuation_snapshot,
         }
         return context
 
@@ -2562,23 +2573,65 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
 
         self.summary = QLabel("Select ticker and load dashboard")
         self.status = QLabel("")
+        layout.addWidget(self.summary)
+        layout.addWidget(self.status)
+
+        self.tabs = QTabWidget()
+
+        metrics_tab = QWidget()
+        metrics_layout = QVBoxLayout(metrics_tab)
         self.health_panel = QTextBrowser(); self.health_panel.setMaximumHeight(130)
         self.health_panel.setText("Company health snapshot will appear here")
         self.peer_plot = pg.PlotWidget(); self.peer_plot.setBackground("#0b111c"); self.peer_plot.showGrid(x=True, y=True, alpha=0.15)
         self.peer_plot.setMaximumHeight(220)
-        layout.addWidget(self.summary)
-        layout.addWidget(self.status)
-        layout.addWidget(QLabel("Quick health snapshot"))
-        layout.addWidget(self.health_panel)
-        layout.addWidget(QLabel("Peer comparison"))
-        layout.addWidget(self.peer_plot)
+        metrics_layout.addWidget(QLabel("Quick health snapshot"))
+        metrics_layout.addWidget(self.health_panel)
+        metrics_layout.addWidget(QLabel("Peer comparison"))
+        metrics_layout.addWidget(self.peer_plot)
 
         self.toolbox = QToolBox()
         self.scroll = QScrollArea(); self.scroll.setWidgetResizable(True)
         self.container = QWidget(); self.container_layout = QVBoxLayout(self.container)
         self.container_layout.addWidget(self.toolbox); self.container_layout.addStretch(1)
         self.scroll.setWidget(self.container)
-        layout.addWidget(self.scroll, 1)
+        metrics_layout.addWidget(self.scroll, 1)
+
+        valuation_tab = QWidget(); valuation_layout = QVBoxLayout(valuation_tab)
+        self.valuation_summary = QTextBrowser(); self.valuation_summary.setMaximumHeight(200)
+        assumptions = QHBoxLayout()
+        self.rev_growth_spin = QDoubleSpinBox(); self.rev_growth_spin.setRange(-0.5, 1.0); self.rev_growth_spin.setValue(0.08); self.rev_growth_spin.setSingleStep(0.01)
+        self.op_margin_spin = QDoubleSpinBox(); self.op_margin_spin.setRange(-0.2, 0.8); self.op_margin_spin.setValue(0.2); self.op_margin_spin.setSingleStep(0.01)
+        self.wacc_spin = QDoubleSpinBox(); self.wacc_spin.setRange(0.02, 0.25); self.wacc_spin.setValue(0.1); self.wacc_spin.setSingleStep(0.005)
+        self.term_growth_spin = QDoubleSpinBox(); self.term_growth_spin.setRange(0.0, 0.08); self.term_growth_spin.setValue(0.025); self.term_growth_spin.setSingleStep(0.0025)
+        self.forecast_years_spin = QSpinBox(); self.forecast_years_spin.setRange(3, 15); self.forecast_years_spin.setValue(5)
+        for label, widget in [("Rev growth", self.rev_growth_spin), ("Op margin", self.op_margin_spin), ("Discount", self.wacc_spin), ("Terminal g", self.term_growth_spin), ("Years", self.forecast_years_spin)]:
+            assumptions.addWidget(QLabel(label)); assumptions.addWidget(widget)
+        self.recalc_btn = QPushButton("Recalculate valuation")
+        self.recalc_btn.clicked.connect(self._refresh_valuation_views)
+        assumptions.addWidget(self.recalc_btn)
+        assumptions.addStretch(1)
+        self.scenario_table = QTableWidget(0, 5)
+        self.scenario_table.setHorizontalHeaderLabels(["Scenario", "Fair Value", "Upside", "Rev Growth", "Discount"])
+        self.scenario_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.sensitivity_table = QTableWidget(0, 0)
+        self.sensitivity_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.sensitivity_table.verticalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        valuation_layout.addLayout(assumptions)
+        valuation_layout.addWidget(QLabel("Fair Value Summary"))
+        valuation_layout.addWidget(self.valuation_summary)
+        valuation_layout.addWidget(QLabel("Scenario Analysis"))
+        valuation_layout.addWidget(self.scenario_table)
+        valuation_layout.addWidget(QLabel("DCF Sensitivity (terminal growth x discount rate)"))
+        valuation_layout.addWidget(self.sensitivity_table)
+
+        report_tab = QWidget(); report_layout = QVBoxLayout(report_tab)
+        self.report_browser = QTextBrowser(); self.report_browser.setText("Load dashboard to generate investment report")
+        report_layout.addWidget(self.report_browser)
+
+        self.tabs.addTab(metrics_tab, "Financial Metrics")
+        self.tabs.addTab(valuation_tab, "Valuation")
+        self.tabs.addTab(report_tab, "Investment Report")
+        layout.addWidget(self.tabs, 1)
 
     def _theme(self):
         self.setStyleSheet(
@@ -2609,6 +2662,156 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             w = self.toolbox.widget(0)
             self.toolbox.removeItem(0)
             w.deleteLater()
+
+    @staticmethod
+    def _last_value(series):
+        if isinstance(series, pd.Series):
+            s = series.dropna()
+            if not s.empty:
+                return float(s.iloc[-1])
+        return None
+
+    def _compute_dcf_fair(self, latest_revenue, shares, net_debt, growth, op_margin, discount, term_growth, years):
+        if latest_revenue is None or shares is None or shares <= 0 or discount <= term_growth:
+            return None
+        rev = latest_revenue
+        pv = 0.0
+        tax = 0.21
+        for year in range(1, years + 1):
+            rev *= (1 + growth)
+            fcf = rev * op_margin * (1 - tax) - rev * 0.05 - rev * 0.01
+            pv += fcf / ((1 + discount) ** year)
+        terminal_fcf = rev * op_margin * (1 - tax) - rev * 0.05 - rev * 0.01
+        terminal_value = terminal_fcf * (1 + term_growth) / max(discount - term_growth, 1e-6)
+        ev = pv + terminal_value / ((1 + discount) ** years)
+        equity_value = ev - (net_debt or 0)
+        return equity_value / shares
+
+    def _compute_valuation(self, metrics_map, info):
+        price = info.get('currentPrice') or info.get('regularMarketPrice')
+        shares = self._last_value(metrics_map.get('share_count', pd.Series(dtype=float))) or info.get('sharesOutstanding')
+        net_debt = self._last_value(metrics_map.get('net_debt', pd.Series(dtype=float)))
+        revenue = self._last_value(metrics_map.get('revenue', pd.Series(dtype=float)))
+
+        dcf = self._compute_dcf_fair(
+            revenue, shares, net_debt,
+            self.rev_growth_spin.value(), self.op_margin_spin.value(),
+            self.wacc_spin.value(), self.term_growth_spin.value(), self.forecast_years_spin.value()
+        )
+
+        pe = self._last_value(metrics_map.get('pe', pd.Series(dtype=float)))
+        eps = self._last_value(metrics_map.get('eps', pd.Series(dtype=float)))
+        pfcf = self._last_value(metrics_map.get('pfcf', pd.Series(dtype=float)))
+        fcf_ps = self._last_value(metrics_map.get('fcf_per_share', pd.Series(dtype=float)))
+        mult_vals = []
+        if pe and eps: mult_vals.append(pe * eps)
+        if pfcf and fcf_ps: mult_vals.append(pfcf * fcf_ps)
+        multiples_fair = float(np.nanmean(mult_vals)) if mult_vals else None
+        blended = None
+        if dcf is not None and multiples_fair is not None:
+            blended = 0.6 * dcf + 0.4 * multiples_fair
+        else:
+            blended = dcf if dcf is not None else multiples_fair
+        upside = ((blended - price) / price) if blended and price else None
+        status = 'Insufficient data'
+        if upside is not None:
+            status = 'Undervalued' if upside > 0.15 else ('Overvalued' if upside < -0.15 else 'Fairly valued')
+        return {
+            'price': price, 'shares': shares, 'net_debt': net_debt,
+            'dcf': dcf, 'multiples': multiples_fair, 'blended': blended,
+            'upside': upside, 'status': status,
+        }
+
+    def _refresh_valuation_views(self):
+        if not hasattr(self, '_last_metrics_map'):
+            return
+        metrics_map = self._last_metrics_map
+        info = self._last_info
+        val = self._compute_valuation(metrics_map, info)
+
+        def fmt(v, typ='currency'):
+            if v is None or not np.isfinite(v):
+                return 'Insufficient data'
+            if typ == 'currency': return f"${v:,.2f}"
+            if typ == 'percent': return f"{v*100:.2f}%"
+            return f"{v:,.3f}"
+
+        self.valuation_summary.setText("\n".join([
+                f"Current price: {fmt(val.get('price'))}",
+                f"DCF fair value/share: {fmt(val.get('dcf'))}",
+                f"Multiples fair value/share: {fmt(val.get('multiples'))}",
+                f"Blended fair value/share: {fmt(val.get('blended'))}",
+                f"Upside/Downside: {fmt(val.get('upside'), 'percent')}",
+                f"Valuation status: {val.get('status')}",
+            ])
+        )
+
+        scenarios = {
+            'Bull': (0.03, 0.03, -0.01, 0.005),
+            'Base': (0.0, 0.0, 0.0, 0.0),
+            'Bear': (-0.03, -0.03, 0.01, -0.005),
+        }
+        self.scenario_table.setRowCount(0)
+        base_rev = self._last_value(metrics_map.get('revenue', pd.Series(dtype=float)))
+        for name, (dg, dm, dd, dt) in scenarios.items():
+            fair = self._compute_dcf_fair(base_rev, val.get('shares'), val.get('net_debt'), self.rev_growth_spin.value() + dg,
+                                          self.op_margin_spin.value() + dm, self.wacc_spin.value() + dd,
+                                          self.term_growth_spin.value() + dt, self.forecast_years_spin.value())
+            row = self.scenario_table.rowCount(); self.scenario_table.insertRow(row)
+            upside = ((fair - val.get('price')) / val.get('price')) if fair and val.get('price') else None
+            self.scenario_table.setItem(row, 0, QTableWidgetItem(name))
+            self.scenario_table.setItem(row, 1, QTableWidgetItem(fmt(fair)))
+            self.scenario_table.setItem(row, 2, QTableWidgetItem(fmt(upside, 'percent')))
+            self.scenario_table.setItem(row, 3, QTableWidgetItem(f"{self.rev_growth_spin.value()+dg:.2%}"))
+            self.scenario_table.setItem(row, 4, QTableWidgetItem(f"{self.wacc_spin.value()+dd:.2%}"))
+
+        rows = [self.term_growth_spin.value() + x for x in (-0.01, -0.005, 0, 0.005, 0.01)]
+        cols = [self.wacc_spin.value() + x for x in (-0.02, -0.01, 0, 0.01, 0.02)]
+        self.sensitivity_table.setRowCount(len(rows)); self.sensitivity_table.setColumnCount(len(cols))
+        self.sensitivity_table.setVerticalHeaderLabels([f"g {r:.1%}" for r in rows])
+        self.sensitivity_table.setHorizontalHeaderLabels([f"WACC {c:.1%}" for c in cols])
+        for i, g in enumerate(rows):
+            for j, w in enumerate(cols):
+                fair = self._compute_dcf_fair(base_rev, val.get('shares'), val.get('net_debt'), self.rev_growth_spin.value(),
+                                              self.op_margin_spin.value(), w, g, self.forecast_years_spin.value())
+                self.sensitivity_table.setItem(i, j, QTableWidgetItem(fmt(fair)))
+
+        roic = self._last_value(metrics_map.get('roic', pd.Series(dtype=float)))
+        net_margin = self._last_value(metrics_map.get('net_profit_margin', pd.Series(dtype=float)))
+        debt_ebitda = self._last_value(metrics_map.get('net_debt_to_ebitda', pd.Series(dtype=float)))
+        quality = min(max(((roic or 0) * 350 + (net_margin or 0) * 250 + (100 if (debt_ebitda or 9) < 3 else 50)), 0), 100)
+        growth = min(max(((self._last_value(metrics_map.get('revenue_yoy', pd.Series(dtype=float))) or 0) * 400 + (self._last_value(metrics_map.get('eps_growth', pd.Series(dtype=float))) or 0) * 300), 0), 100)
+        valuation_score = min(max(50 + (val.get('upside') or 0) * 220, 0), 100)
+        risk = min(max(100 - ((debt_ebitda or 0) * 18), 0), 100)
+        overall = np.nanmean([quality, growth, valuation_score, risk])
+
+        verdict = 'Hold'
+        if val.get('upside') is not None:
+            if val['upside'] > 0.35 and overall > 70: verdict = 'Strong Buy'
+            elif val['upside'] > 0.15: verdict = 'Buy'
+            elif val['upside'] < -0.25: verdict = 'Sell'
+            elif val['upside'] < -0.15: verdict = 'Reduce'
+
+        strengths = []
+        risks = []
+        if (roic or 0) > 0.15: strengths.append('High ROIC')
+        if (self._last_value(metrics_map.get('free_cash_flow_margin', pd.Series(dtype=float))) or 0) > 0.1: strengths.append('Strong free cash flow generation')
+        if (debt_ebitda or 0) > 4: risks.append('High leverage risk')
+        if (self._last_value(metrics_map.get('share_count_dilution', pd.Series(dtype=float))) or 0) > 0.03: risks.append('Share dilution risk')
+
+        self.report_browser.setHtml("\n".join([
+            f"<h2>Investment Report: {info.get('longName', self.ticker_edit.text().strip().upper())}</h2>",
+            f"<b>Sector:</b> {info.get('sector', 'n/a')} | <b>Industry:</b> {info.get('industry', 'n/a')}",
+            "<h3>Valuation Summary</h3>",
+            f"Current price: {fmt(val.get('price'))} | Blended fair value: {fmt(val.get('blended'))} | Upside: {fmt(val.get('upside'), 'percent')} | Status: {val.get('status')}",
+            "<h3>Scores (0-100)</h3>",
+            f"Quality: {quality:.1f} | Growth: {growth:.1f} | Valuation: {valuation_score:.1f} | Risk: {risk:.1f} | Overall: {overall:.1f}",
+            "<h3>Key Strengths</h3>",
+            "<br>".join(strengths) if strengths else "No clear strengths from available data",
+            "<h3>Key Risks</h3>",
+            "<br>".join(risks) if risks else "No major risk flags from available data",
+            f"<h3>Verdict: {verdict}</h3>",
+        ]))
 
     def _build_health_snapshot(self, metrics_map):
         def latest(metric_id):
@@ -2700,6 +2903,9 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
 
             self._build_health_snapshot(metrics_map)
             self._plot_peer_comparison(ticker, freq)
+            self._last_metrics_map = metrics_map
+            self._last_info = info
+            self._refresh_valuation_views()
 
             self.summary.setText(
                 f"{ticker} | {info.get('longName', ticker)} | Sector: {info.get('sector', 'n/a')} | Industry: {info.get('industry', 'n/a')} | Last updated: {datetime.utcnow().strftime('%Y-%m-%d')} | Freq: {freq}"
