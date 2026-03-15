@@ -1523,16 +1523,18 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         use_optimized = self.param_mode_combo.currentText() == "Optimized params"
 
         self.scan_busy = True
-        self.worker_thread = QThread(self)
-        self.worker = ScreenerScanWorker(self.parent_window, self.cache, ticker, period, interval, use_optimized)
-        self.worker.moveToThread(self.worker_thread)
-        self.worker_thread.started.connect(self.worker.run)
-        self.worker.finished.connect(self.on_worker_finished)
-        self.worker.failed.connect(self.on_worker_failed)
-        self.worker.finished.connect(lambda *_: self.worker_thread.quit())
-        self.worker.failed.connect(lambda *_: self.worker_thread.quit())
-        self.worker_thread.finished.connect(self.on_worker_thread_finished)
-        self.worker_thread.start()
+        thread = QThread(self)
+        worker = ScreenerScanWorker(self.parent_window, self.cache, ticker, period, interval, use_optimized)
+        self.worker_thread = thread
+        self.worker = worker
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self.on_worker_finished)
+        worker.failed.connect(self.on_worker_failed)
+        worker.finished.connect(lambda *_ , t=thread: t.quit())
+        worker.failed.connect(lambda *_ , t=thread: t.quit())
+        thread.finished.connect(self.on_worker_thread_finished)
+        thread.start()
 
     def on_worker_finished(self, row, message):
         self.rows.append(row)
@@ -1647,6 +1649,7 @@ class AIChatDialog(QDialog):
         self.send_callback = send_callback
         self.setWindowTitle("AI Chat")
         self.resize(520, 420)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMinMaxButtonsHint)
         layout = QVBoxLayout(self)
         self.history = QTextBrowser()
         self.input = QLineEdit()
@@ -1882,7 +1885,11 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             return
 
         self.current_df = df
-        self.render_chart(df)
+        self.chart_widget.setUpdatesEnabled(False)
+        try:
+            self.render_chart(df)
+        finally:
+            self.chart_widget.setUpdatesEnabled(True)
         self.update_main_profile()
         self.update_order_book_main()
         self.update_ticker_tape()
@@ -2023,6 +2030,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         }
         context = {
             "ticker": self.current_ticker,
+            "financial_reports": fin_payload,
             "price_last": float(df["Close"].iloc[-1]) if not df.empty else None,
             "indicator_votes": votes,
             "indicator_values": indicator_values,
@@ -2042,7 +2050,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
                 "recommendationKey": info.get("recommendationKey"),
             },
             "valuation_snapshot": valuation_snapshot,
-            "financial_reports": fin_payload,
         }
         return context
 
@@ -2130,11 +2137,24 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             return
 
         context = self._build_main_ai_context()
+        financial_block = json.dumps(context.get("financial_reports", {}), ensure_ascii=False, default=str)[:22000]
+        technical_block = json.dumps({
+            "ticker": context.get("ticker"),
+            "price_last": context.get("price_last"),
+            "indicator_votes": context.get("indicator_votes"),
+            "indicator_values": context.get("indicator_values"),
+            "active_indicators": context.get("active_indicators"),
+            "line_signal": context.get("line_signal"),
+            "line_coords": context.get("line_coords"),
+            "valuation_snapshot": context.get("valuation_snapshot"),
+            "profile": context.get("profile"),
+        }, ensure_ascii=False, default=str)[:14000]
+
         payload = {
             "model": "gpt-4o-mini",
             "messages": [
                 {"role": "system", "content": "You are a trading assistant. Use ONLY app context: technical indicators, valuation snapshot, and provided financial reports (income statement, balance sheet, cash flow, derived ratios). Base conclusions strictly on these numbers. No external market data."},
-                {"role": "user", "content": f"Context:\n{json.dumps(context, ensure_ascii=False, default=str)[:12000]}\n\nQuestion:\n{prompt}"},
+                {"role": "user", "content": f"Financial reports JSON:\n{financial_block}\n\nTechnical/valuation context JSON:\n{technical_block}\n\nQuestion:\n{prompt}"},
             ],
             "temperature": 0.2,
         }
@@ -2285,7 +2305,13 @@ class MetricChartCard(QWidget):
         xs = np.arange(len(s))
         ys = s.astype(float).values
         labels = [str(i)[:10] for i in s.index]
-        self.plot.getAxis('bottom').setTicks([list(zip(xs, labels))])
+        step = max(1, len(labels) // 8)
+        tick_pairs = [(i, labels[i]) for i in range(0, len(labels), step)]
+        if tick_pairs[-1][0] != len(labels) - 1:
+            tick_pairs.append((len(labels) - 1, labels[-1]))
+        self.plot.getAxis('bottom').setTicks([tick_pairs])
+        self.plot.getAxis('bottom').setHeight(55)
+        self.plot.getAxis('left').setWidth(75)
 
         pen = pg.mkPen("#4ac6ff", width=1.8)
         if self.chart_type == "bar":
@@ -2348,6 +2374,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         self.cache = parent.cache
         self.setWindowTitle("Financial Metrics Dashboard")
         self.resize(1860, 1080)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMinMaxButtonsHint)
         self._build_ui()
         self._theme()
         self._grouped_metrics = {}
