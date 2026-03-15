@@ -35,7 +35,6 @@ from PyQt5.QtWidgets import (
     QTabWidget,
     QTextBrowser,
     QScrollArea,
-    QToolBox,
     QToolTip,
     QVBoxLayout,
     QWidget,
@@ -836,17 +835,63 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         line_top = float(df["High"].tail(80).max()) if not df.empty and len(df) >= 80 else None
         line_bot = float(df["Low"].tail(80).min()) if not df.empty and len(df) >= 80 else None
 
-        # compact statements context
+        # compact statements context + derived report metrics
         try:
             tk = yfinance.Ticker(self.ticker)
-            fin_raw = tk.financials.head(8).to_dict() if tk.financials is not None and not tk.financials.empty else {}
-            bal_raw = tk.balance_sheet.head(8).to_dict() if tk.balance_sheet is not None and not tk.balance_sheet.empty else {}
-            cf_raw = tk.cashflow.head(8).to_dict() if tk.cashflow is not None and not tk.cashflow.empty else {}
+            fin_fr = getattr(tk, "income_stmt", pd.DataFrame())
+            bal_fr = getattr(tk, "balance_sheet", pd.DataFrame())
+            cf_fr = getattr(tk, "cash_flow", pd.DataFrame())
+            if fin_fr is None or fin_fr.empty:
+                fin_fr = tk.financials
+            if bal_fr is None or bal_fr.empty:
+                bal_fr = tk.balance_sheet
+            if cf_fr is None or cf_fr.empty:
+                cf_fr = tk.cashflow
+
+            def normalize(fr):
+                if fr is None or fr.empty:
+                    return pd.DataFrame()
+                idx_dt = pd.to_datetime(fr.index, errors='coerce')
+                col_dt = pd.to_datetime(fr.columns, errors='coerce')
+                return fr.T if idx_dt.notna().sum() > col_dt.notna().sum() else fr
+
+            fin_fr = normalize(fin_fr)
+            bal_fr = normalize(bal_fr)
+            cf_fr = normalize(cf_fr)
+
+            fin_raw = fin_fr.head(15).to_dict() if not fin_fr.empty else {}
+            bal_raw = bal_fr.head(15).to_dict() if not bal_fr.empty else {}
+            cf_raw = cf_fr.head(15).to_dict() if not cf_fr.empty else {}
             fin = self._json_safe(fin_raw)
             bal = self._json_safe(bal_raw)
             cf = self._json_safe(cf_raw)
+
+            def row(fr, names):
+                if fr is None or fr.empty:
+                    return pd.Series(dtype=float)
+                norm = {"".join(ch for ch in str(i).lower() if ch.isalnum()): i for i in fr.index}
+                for nm in names:
+                    key = nm if nm in fr.index else norm.get("".join(ch for ch in nm.lower() if ch.isalnum()))
+                    if key in fr.index:
+                        s = pd.to_numeric(fr.loc[key], errors='coerce')
+                        s.index = pd.to_datetime(s.index, errors='coerce')
+                        return s.dropna().sort_index()
+                return pd.Series(dtype=float)
+
+            rev = row(fin_fr, ["Total Revenue", "Revenue", "Operating Revenue"])
+            ni = row(fin_fr, ["Net Income", "Net Income Common Stockholders"])
+            ocf = row(cf_fr, ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"])
+            capex = row(cf_fr, ["Capital Expenditure", "Capital Expenditures", "Purchase Of Property Plant And Equipment"])
+            fcf = ocf + capex if not ocf.empty and not capex.empty else pd.Series(dtype=float)
+            derived = {
+                "revenue_last": float(rev.iloc[-1]) if len(rev) else None,
+                "revenue_yoy_pct": float(rev.pct_change().iloc[-1] * 100) if len(rev) > 1 else None,
+                "net_income_last": float(ni.iloc[-1]) if len(ni) else None,
+                "net_income_yoy_pct": float(ni.pct_change().iloc[-1] * 100) if len(ni) > 1 else None,
+                "free_cash_flow_last": float(fcf.iloc[-1]) if len(fcf) else None,
+            }
         except Exception:
-            fin, bal, cf = {}, {}, {}
+            fin, bal, cf, derived = {}, {}, {}, {}
 
         context = {
             "ticker": self.ticker,
@@ -867,6 +912,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             "financials": fin,
             "balance_sheet": bal,
             "cash_flow": cf,
+            "derived_financials": self._json_safe(derived),
         }
         return self._json_safe(context)
 
@@ -2304,6 +2350,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         self.resize(1860, 1080)
         self._build_ui()
         self._theme()
+        self._grouped_metrics = {}
 
     @staticmethod
     def _norm_name(text):
@@ -2789,14 +2836,21 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         summary_layout.addWidget(QLabel("Peer comparison"))
         summary_layout.addWidget(self.peer_plot)
 
-        self.toolbox = QToolBox()
+        self.group_combo = QComboBox()
+        self.group_combo.currentIndexChanged.connect(self._render_selected_group)
         self.scroll = QScrollArea(); self.scroll.setWidgetResizable(True)
         self.container = QWidget(); self.container_layout = QVBoxLayout(self.container)
-        self.container_layout.addWidget(self.toolbox); self.container_layout.addStretch(1)
+        self.container_layout.setContentsMargins(8, 8, 8, 8)
         self.scroll.setWidget(self.container)
         self.metrics_splitter = QSplitter(Qt.Vertical)
         self.metrics_splitter.addWidget(summary_top)
-        self.metrics_splitter.addWidget(self.scroll)
+        group_block = QWidget(); group_block_layout = QVBoxLayout(group_block)
+        group_row = QHBoxLayout()
+        group_row.addWidget(QLabel("Metric group"))
+        group_row.addWidget(self.group_combo, 1)
+        group_block_layout.addLayout(group_row)
+        group_block_layout.addWidget(self.scroll, 1)
+        self.metrics_splitter.addWidget(group_block)
         self.metrics_splitter.setChildrenCollapsible(False)
         self.metrics_splitter.setSizes([300, 780])
         metrics_layout.addWidget(self.metrics_splitter, 1)
@@ -2849,7 +2903,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             QLabel { color: #f6a500; font-weight: 600; }
             QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
             QPushButton:hover { background: #233247; }
-            QComboBox, QLineEdit, QToolBox, QScrollArea, QTextBrowser, QCheckBox { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            QComboBox, QLineEdit, QScrollArea, QTextBrowser, QCheckBox { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
             QTabWidget::pane { border: 1px solid #2f4057; top: -1px; }
             QTabBar::tab { background: #152233; color: #cdd8e8; padding: 8px 14px; border: 1px solid #2f4057; }
             QTabBar::tab:selected { background: #243851; color: #ffffff; }
@@ -2863,7 +2917,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
                 QDialog, QWidget { background: #f4f6fb; color: #111827; font-size: 10.5pt; }
                 QLabel { color: #1f3a8a; font-weight: 600; }
                 QPushButton { background: #ffffff; border: 1px solid #94a3b8; border-radius: 4px; padding: 6px; color: #111827; }
-                QComboBox, QLineEdit, QToolBox, QScrollArea, QTextBrowser, QCheckBox { background: #ffffff; border: 1px solid #cbd5e1; color: #111827; }
+                QComboBox, QLineEdit, QScrollArea, QTextBrowser, QCheckBox { background: #ffffff; border: 1px solid #cbd5e1; color: #111827; }
                 """
             )
         else:
@@ -2876,11 +2930,27 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             top = int(total * 0.30)
             self.metrics_splitter.setSizes([top, total - top])
 
-    def _clear_toolbox(self):
-        while self.toolbox.count():
-            w = self.toolbox.widget(0)
-            self.toolbox.removeItem(0)
-            w.deleteLater()
+    def _clear_group_view(self):
+        while self.container_layout.count():
+            item = self.container_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+
+    def _render_selected_group(self):
+        self._clear_group_view()
+        cat = self.group_combo.currentData()
+        items = self._grouped_metrics.get(cat, []) if cat else []
+        if not items:
+            msg = QLabel("No metrics available for this group")
+            msg.setStyleSheet("color:#9ea9b7;")
+            self.container_layout.addWidget(msg)
+            self.container_layout.addStretch(1)
+            return
+
+        for card in items:
+            self.container_layout.addWidget(card)
+        self.container_layout.addStretch(1)
 
     @staticmethod
     def _last_value(series):
@@ -3091,7 +3161,9 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             metrics = self._build_metric_entries(fin, bal, cf, info, freq)
             if not metrics:
                 self.status.setText("Empty state: no financial metrics available")
-                self._clear_toolbox()
+                self._grouped_metrics = {}
+                self.group_combo.clear()
+                self._clear_group_view()
                 self.load_btn.setEnabled(True)
                 return
 
@@ -3101,12 +3173,14 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
                 grouped.setdefault(m["category"], []).append(m)
                 metrics_map[m["id"]] = m["series"]
 
-            self._clear_toolbox()
+            self._grouped_metrics = {}
+            self.group_combo.blockSignals(True)
+            self.group_combo.clear()
             price_series = self.fetch_market_data(ticker, "10y" if freq == "Annual" else "2y", "1mo" if freq == "Annual" else "1d", force_refresh=False)
             overlay = price_series["Close"] if isinstance(price_series, pd.DataFrame) and "Close" in price_series.columns else pd.Series(dtype=float)
             for cat in self.CATEGORY_ORDER:
                 items = grouped.get(cat, [])
-                section = QWidget(); lay = QVBoxLayout(section)
+                cards = []
                 for m in items:
                     overlay_series = overlay if self.overlay_checkbox.isChecked() and m["id"] in {"revenue", "eps", "free_cash_flow", "net_income", "operating_income"} else None
                     card = MetricChartCard(
@@ -3116,9 +3190,16 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
                         chart_type=m.get("chart_type", "line"),
                         overlay_series=overlay_series,
                     )
-                    lay.addWidget(card)
-                lay.addStretch(1)
-                self.toolbox.addItem(section, f"{cat} ({len(items)})")
+                    cards.append(card)
+                self._grouped_metrics[cat] = cards
+                self.group_combo.addItem(f"{cat} ({len(cards)})", cat)
+
+            self.group_combo.blockSignals(False)
+            if self.group_combo.count() > 0:
+                self.group_combo.setCurrentIndex(0)
+                self._render_selected_group()
+            else:
+                self._clear_group_view()
 
             self._build_health_snapshot(metrics_map)
             self._plot_peer_comparison(ticker, freq)
