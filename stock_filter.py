@@ -33,6 +33,7 @@ from PyQt5.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -378,6 +379,41 @@ class MarketDataMixin:
         main = "BUY" if score >= 2 else "SELL" if score <= -2 else "NEUTRAL"
         details = " | ".join([f"{k}:{v}" for k, v in votes.items()])
         return main, details
+
+    def indicator_numeric_snapshot(self, df):
+        if df is None or df.empty:
+            return {}
+        close = df["Close"]
+        high = df["High"]
+        low = df["Low"]
+        macd, sig, hist = self.compute_macd(df)
+        rsi = self.compute_rsi(df)
+        st_k, st_d = self.compute_stochastic(df)
+        atr = self.compute_atr(df)
+        adx, pdi, mdi = self.compute_adx(df)
+        top = float(high.tail(80).max()) if len(df) >= 80 else float(high.max())
+        bottom = float(low.tail(80).min()) if len(df) >= 80 else float(low.min())
+        slope = float(np.polyfit(np.arange(min(80, len(df))), close.tail(min(80, len(df))), 1)[0]) if len(df) >= 5 else 0.0
+        return {
+            "close": float(close.iloc[-1]),
+            "ema20": float(close.ewm(span=20).mean().iloc[-1]),
+            "ema50": float(close.ewm(span=50).mean().iloc[-1]),
+            "sma20": float(close.rolling(20).mean().iloc[-1]) if len(df) >= 20 else None,
+            "sma50": float(close.rolling(50).mean().iloc[-1]) if len(df) >= 50 else None,
+            "rsi": float(rsi.iloc[-1]),
+            "macd": float(macd.iloc[-1]),
+            "macd_signal": float(sig.iloc[-1]),
+            "macd_hist": float(hist.iloc[-1]),
+            "stoch_k": float(st_k.iloc[-1]),
+            "stoch_d": float(st_d.iloc[-1]),
+            "atr": float(atr.iloc[-1]) if not np.isnan(atr.iloc[-1]) else None,
+            "adx": float(adx.iloc[-1]),
+            "plus_di": float(pdi.iloc[-1]),
+            "minus_di": float(mdi.iloc[-1]),
+            "line_top": top,
+            "line_bottom": bottom,
+            "trend_slope_80": slope,
+        }
 
     @staticmethod
     def _annualization_factor(interval):
@@ -747,6 +783,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
             pass
 
         votes = self.indicator_votes(df) if not df.empty else {}
+        indicator_values = self.indicator_numeric_snapshot(df) if not df.empty else {}
         line_sig = self.line_signal(df) if not df.empty else "NEUTRAL"
         line_top = float(df["High"].tail(80).max()) if not df.empty and len(df) >= 80 else None
         line_bot = float(df["Low"].tail(80).min()) if not df.empty and len(df) >= 80 else None
@@ -775,8 +812,10 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
                 "recommendationKey": info.get("recommendationKey"),
             },
             "indicator_votes": votes,
+            "indicator_values": indicator_values,
             "line_signal": line_sig,
             "line_coords": {"top": line_top, "bottom": line_bot},
+            "trend_behavior": "uptrend" if indicator_values.get("trend_slope_80", 0) > 0 else "downtrend",
             "financials": fin,
             "balance_sheet": bal,
             "cash_flow": cf,
@@ -799,7 +838,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
         payload = {
             "model": "gpt-4o-mini",
             "messages": [
-                {"role": "system", "content": "You are a trading assistant. Your answer MUST be based only on data provided by this app context. Do not use external market data. You may use web/news only to validate latest news headlines if present in context. Mention uncertainty and risks."},
+                {"role": "system", "content": "You are a trading assistant. Use ONLY app-provided data. Focus on dry numeric values: line coordinates, active indicator values, trend slope and signal behavior. Do not use external market data."},
                 {"role": "user", "content": f"Company context JSON:\n{json.dumps(context, ensure_ascii=False)[:12000]}\n\nQuestion:\n{user_prompt}"},
             ],
             "temperature": 0.2,
@@ -1525,6 +1564,9 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         self.realtime_timer = QTimer(self)
         self.realtime_timer.timeout.connect(lambda: self.refresh_data(force_refresh=True))
+        self.ticker_tape_timer = QTimer(self)
+        self.ticker_tape_timer.timeout.connect(self.update_ticker_tape)
+        self.ticker_tape_timer.start(40000)
 
         self.indicator_state = {
             "EMA20": True,
@@ -1554,7 +1596,9 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         left = QWidget(); ll = QVBoxLayout(left)
         self.header = QLabel("Terminal")
+        self.ticker_tape = QLabel("Loading ticker tape...")
         ll.addWidget(self.header)
+        ll.addWidget(self.ticker_tape)
 
         self.chart_widget = pg.GraphicsLayoutWidget(); self.chart_widget.setBackground("#0b111c")
         ll.addWidget(self.chart_widget, 8)
@@ -1573,11 +1617,20 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         rl.addLayout(form)
 
         rl.addWidget(QLabel("Indicators"))
-        self.indicator_boxes = {}
-        for key in self.indicator_state:
-            cb = QCheckBox(key); cb.setChecked(self.indicator_state[key]); cb.stateChanged.connect(self.on_indicator_change)
-            self.indicator_boxes[key] = cb
-            rl.addWidget(cb)
+        self.indicator_combo = QComboBox(); self.indicator_combo.addItems(list(self.indicator_state.keys()))
+        self.toggle_indicator_btn = QPushButton("Toggle selected indicator")
+        self.toggle_indicator_btn.clicked.connect(self.toggle_selected_indicator)
+        self.enable_all_ind_btn = QPushButton("Enable all")
+        self.enable_all_ind_btn.clicked.connect(lambda: self.set_all_indicators(True))
+        self.disable_all_ind_btn = QPushButton("Disable all")
+        self.disable_all_ind_btn.clicked.connect(lambda: self.set_all_indicators(False))
+        self.active_indicators_view = QTextBrowser(); self.active_indicators_view.setMaximumHeight(90)
+        rl.addWidget(self.indicator_combo)
+        rl.addWidget(self.toggle_indicator_btn)
+        rl.addWidget(self.enable_all_ind_btn)
+        rl.addWidget(self.disable_all_ind_btn)
+        rl.addWidget(self.active_indicators_view)
+        self.refresh_active_indicators_view()
 
         self.profile_main = QTextBrowser(); self.profile_main.setMaximumHeight(220)
         self.order_book_main = QTextBrowser(); self.order_book_main.setMaximumHeight(120)
@@ -1638,6 +1691,24 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             """
         )
 
+    def update_ticker_tape(self):
+        symbols = [self.current_ticker] + DEFAULT_UNIVERSE[:14]
+        seen = set(); unique = []
+        for s in symbols:
+            if s not in seen:
+                unique.append(s); seen.add(s)
+        parts = []
+        for sym in unique[:12]:
+            info = self.fetch_ticker_info(sym)
+            price = info.get("regularMarketPrice", "n/a")
+            prev = info.get("regularMarketPreviousClose")
+            if isinstance(price, (int, float)) and isinstance(prev, (int, float)) and prev:
+                chg = (price - prev) / prev * 100
+                parts.append(f"{sym} {price:.2f} ({chg:+.2f}%)")
+            else:
+                parts.append(f"{sym} {price}")
+        self.ticker_tape.setText("   |   ".join(parts))
+
     def fetch_ticker_info(self, ticker):
         now = time.time()
         if ticker in self.info_cache and now - self.info_cache[ticker][0] < 900:
@@ -1688,6 +1759,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         self.render_chart(df)
         self.update_main_profile()
         self.update_order_book_main()
+        self.update_ticker_tape()
 
         signal, details = self.compute_signal(df)
         price = df["Close"].iloc[-1]
@@ -1697,9 +1769,23 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         self.log.append(details)
         self.persist_market_snapshot(signal, price)
 
-    def on_indicator_change(self):
-        for key, cb in self.indicator_boxes.items():
-            self.indicator_state[key] = cb.isChecked()
+    def refresh_active_indicators_view(self):
+        active = [k for k, v in self.indicator_state.items() if v]
+        self.active_indicators_view.setText("Active: " + ", ".join(active) if active else "Active: none")
+
+    def set_all_indicators(self, enabled):
+        for k in self.indicator_state:
+            self.indicator_state[k] = bool(enabled)
+        self.refresh_active_indicators_view()
+        if not self.current_df.empty:
+            self.render_chart(self.current_df)
+
+    def toggle_selected_indicator(self):
+        key = self.indicator_combo.currentText()
+        if not key:
+            return
+        self.indicator_state[key] = not self.indicator_state.get(key, False)
+        self.refresh_active_indicators_view()
         if not self.current_df.empty:
             self.render_chart(self.current_df)
 
@@ -1797,11 +1883,16 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         df = self.current_df if self.current_df is not None else pd.DataFrame()
         info = self.fetch_ticker_info(self.current_ticker)
         votes = self.indicator_votes(df) if not df.empty else {}
+        indicator_values = self.indicator_numeric_snapshot(df) if not df.empty else {}
+        active_indicators = [k for k, v in self.indicator_state.items() if v]
         context = {
             "ticker": self.current_ticker,
             "price_last": float(df["Close"].iloc[-1]) if not df.empty else None,
             "indicator_votes": votes,
+            "indicator_values": indicator_values,
+            "active_indicators": active_indicators,
             "line_signal": self.line_signal(df) if not df.empty else "NEUTRAL",
+            "trend_behavior": "uptrend" if indicator_values.get("trend_slope_80", 0) > 0 else "downtrend",
             "line_coords": {
                 "top": float(df["High"].tail(80).max()) if not df.empty and len(df) >= 80 else None,
                 "bottom": float(df["Low"].tail(80).min()) if not df.empty and len(df) >= 80 else None,
@@ -1849,7 +1940,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         payload = {
             "model": "gpt-4o-mini",
             "messages": [
-                {"role": "system", "content": "You are a trading assistant. Use only data from app context. External web use only for checking news consistency."},
+                {"role": "system", "content": "You are a trading assistant. Use ONLY app context. Analyze dry numbers: line coordinates, active indicator numeric values, trend slope and indicator behavior. No external market data."},
                 {"role": "user", "content": f"Context:\n{json.dumps(context, ensure_ascii=False, default=str)[:12000]}\n\nQuestion:\n{prompt}"},
             ],
             "temperature": 0.2,
@@ -1940,9 +2031,93 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         self.child_windows.append(wnd)
 
 
+class StartupHubWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Bloomberg-style Launchpad")
+        self.resize(1100, 700)
+        self.child_windows = []
+        self.cache = {}
+        root = QWidget(); self.setCentralWidget(root)
+        layout = QVBoxLayout(root)
+        self.title = QLabel("MARKET TERMINAL LAUNCHPAD")
+        self.tape = QLabel("Loading prices...")
+        self.title.setAlignment(Qt.AlignCenter)
+        self.tape.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.title)
+        layout.addWidget(self.tape)
+
+        btn_row = QHBoxLayout()
+        self.open_terminal_btn = QPushButton("Open Main Terminal")
+        self.open_terminal_btn.clicked.connect(self.open_terminal)
+        self.open_screener_btn = QPushButton("Open Dynamic Screener")
+        self.open_screener_btn.clicked.connect(lambda: self.open_from_terminal("screener"))
+        self.open_backtest_btn = QPushButton("Open Backtest Lab")
+        self.open_backtest_btn.clicked.connect(lambda: self.open_from_terminal("backtest"))
+        self.open_metrics_btn = QPushButton("Open Metrics & Competitors")
+        self.open_metrics_btn.clicked.connect(lambda: self.open_from_terminal("metrics"))
+        for b in [self.open_terminal_btn, self.open_screener_btn, self.open_backtest_btn, self.open_metrics_btn]:
+            btn_row.addWidget(b)
+        layout.addLayout(btn_row)
+
+        self.hint = QTextBrowser()
+        self.hint.setText("Bloomberg-style terminal стартує звідси. Відкрий потрібний модуль кнопками вище.")
+        layout.addWidget(self.hint, 1)
+
+        self.setStyleSheet(
+            """
+            QMainWindow, QWidget { background: #050a12; color: #d7deea; font-family: 'Consolas'; font-size: 11pt; }
+            QLabel { color: #f6a500; font-weight: 700; }
+            QPushButton { background: #13263b; color: #f0f4fb; border: 1px solid #2f4057; border-radius: 4px; padding: 10px; }
+            QPushButton:hover { background: #1f3854; }
+            QTextBrowser { background: #0b111c; border: 1px solid #263445; }
+            """
+        )
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.update_tape)
+        self.timer.start(45000)
+        self.update_tape()
+
+    def _fetch_info(self, ticker):
+        try:
+            return yfinance.Ticker(ticker).info
+        except Exception:
+            return {}
+
+    def update_tape(self):
+        syms = DEFAULT_UNIVERSE[:14]
+        parts = []
+        for sym in syms:
+            info = self._fetch_info(sym)
+            p = info.get("regularMarketPrice", "n/a")
+            prev = info.get("regularMarketPreviousClose")
+            if isinstance(p, (int, float)) and isinstance(prev, (int, float)) and prev:
+                c = (p - prev) / prev * 100
+                parts.append(f"{sym} {p:.2f} {c:+.2f}%")
+            else:
+                parts.append(f"{sym} {p}")
+        self.tape.setText("  ||  ".join(parts))
+
+    def open_terminal(self):
+        wnd = BloombergTerminalWindow()
+        wnd.show()
+        self.child_windows.append(wnd)
+
+    def open_from_terminal(self, what):
+        wnd = BloombergTerminalWindow()
+        wnd.show()
+        self.child_windows.append(wnd)
+        if what == "screener":
+            wnd.open_screener()
+        elif what == "backtest":
+            wnd.open_backtest()
+        elif what == "metrics":
+            wnd.open_metrics_trends()
+
+
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     pg.setConfigOptions(antialias=True, foreground="#d7deea", background="#0b111c")
-    window = BloombergTerminalWindow()
+    window = StartupHubWindow()
     window.show()
     sys.exit(app.exec_())
