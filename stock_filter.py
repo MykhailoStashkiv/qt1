@@ -12,7 +12,7 @@ os.environ.setdefault("PYQTGRAPH_QT_LIB", "PyQt5")
 import pyqtgraph as pg
 import yfinance
 from PyQt5.QtCore import Qt, QTimer, QObject, QThread, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QColor, QPainter, QPicture
+from PyQt5.QtGui import QColor, QPainter, QPicture, QFont
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -127,8 +127,20 @@ class FinancialStatementsWindow(QDialog):
 
         self.table = QTableWidget(0, 0)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.verticalHeader().setDefaultSectionSize(24)
         layout.addWidget(self.table)
         self.current_df = pd.DataFrame()
+
+        self.setStyleSheet(
+            """
+            QDialog, QWidget { background: #f4efe2; color: #1e1b16; }
+            QLabel { color: #2f2a22; font-weight: 700; }
+            QComboBox, QPushButton { background: #efe4cc; border: 1px solid #8a7f69; padding: 4px; color: #2b241b; }
+            QTableWidget { background: #fbf7ee; gridline-color: #cabfa8; selection-background-color: #e6dbc3; color: #211d17; }
+            QHeaderView::section { background: #e6dcc7; color: #231f18; border: 1px solid #b7a98e; padding: 4px; }
+            """
+        )
+        self.table.setFont(QFont("Courier New", 10))
 
         self.load_statement()
 
@@ -162,7 +174,15 @@ class FinancialStatementsWindow(QDialog):
         self.table.setHorizontalHeaderLabels(list(frame.columns))
         for r in range(len(frame)):
             for c in range(len(frame.columns)):
-                self.table.setItem(r, c, QTableWidgetItem(str(frame.iat[r, c])))
+                value = frame.iat[r, c]
+                if c == 0:
+                    txt = str(value)
+                else:
+                    num = pd.to_numeric(pd.Series([value]), errors='coerce').iloc[0]
+                    txt = f"{num:,.0f}" if pd.notna(num) else str(value)
+                item = QTableWidgetItem(txt)
+                item.setTextAlignment(Qt.AlignVCenter | (Qt.AlignLeft if c == 0 else Qt.AlignRight))
+                self.table.setItem(r, c, item)
 
     def export_statement(self):
         os.makedirs(CFG_FOLDER, exist_ok=True)
@@ -1550,6 +1570,30 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         QMessageBox.information(self, "Saved", f"Saved to:\n{path}")
 
 
+class AIChatDialog(QDialog):
+    def __init__(self, parent, send_callback):
+        super().__init__(parent)
+        self.send_callback = send_callback
+        self.setWindowTitle("AI Chat")
+        self.resize(520, 420)
+        layout = QVBoxLayout(self)
+        self.history = QTextBrowser()
+        self.input = QLineEdit()
+        self.input.setPlaceholderText("Ask AI about this company...")
+        self.send_btn = QPushButton("Send")
+        self.send_btn.clicked.connect(self.send)
+        row = QHBoxLayout(); row.addWidget(self.input, 1); row.addWidget(self.send_btn)
+        layout.addWidget(self.history, 1)
+        layout.addLayout(row)
+
+    def send(self):
+        prompt = self.input.text().strip()
+        if not prompt:
+            return
+        self.send_callback(prompt, self.history)
+        self.input.clear()
+
+
 class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
     def __init__(self):
         super().__init__()
@@ -1567,6 +1611,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         self.realtime_timer = QTimer(self)
         self.realtime_timer.timeout.connect(lambda: self.refresh_data(force_refresh=True))
+        self.realtime_timer.start(30000)
         self.ticker_tape_timer = QTimer(self)
         self.ticker_tape_timer.timeout.connect(self.update_ticker_tape)
         self.ticker_tape_timer.start(40000)
@@ -1637,27 +1682,21 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         self.profile_main = QTextBrowser(); self.profile_main.setMaximumHeight(220)
         self.order_book_main = QTextBrowser(); self.order_book_main.setMaximumHeight(120)
-        self.chat_history_main = QTextBrowser(); self.chat_history_main.setMaximumHeight(170)
-        self.chat_input_main = QLineEdit(); self.chat_input_main.setPlaceholderText("Ask AI about this company...")
-        self.chat_send_main = QPushButton("Ask AI")
-        self.chat_send_main.clicked.connect(self.ask_ai_main)
+        self.main_ai_window = None
 
         rl.addWidget(QLabel("Company profile"))
         rl.addWidget(self.profile_main)
         rl.addWidget(QLabel("Order book"))
         rl.addWidget(self.order_book_main)
         rl.addWidget(QLabel("AI chat"))
-        rl.addWidget(self.chat_history_main)
-        rl.addWidget(self.chat_input_main)
-        rl.addWidget(self.chat_send_main)
+        self.open_ai_chat_btn = QPushButton("Open AI chat window")
+        self.open_ai_chat_btn.clicked.connect(self.open_ai_chat_window)
+        rl.addWidget(self.open_ai_chat_btn)
 
         buttons = [
             ("Refresh", lambda: self.refresh_data(force_refresh=True)),
-            ("Start realtime", lambda: self.realtime_timer.start(30000)),
-            ("Stop realtime", self.realtime_timer.stop),
             ("Open dynamic screener", self.open_screener),
             ("Open backtest lab", self.open_backtest),
-            ("Open metrics & competitors", self.open_metrics_trends),
             ("Open financial dashboard", self.open_financial_dashboard),
             ("Open financial statements", self.open_financial_statements),
         ]
@@ -1667,6 +1706,11 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             rl.addWidget(btn)
         rl.addStretch(1)
 
+        for ctrl in [self.ticker_edit, self.period_combo, self.interval_combo, self.indicator_combo]:
+            ctrl.setMinimumWidth(190)
+            ctrl.setMinimumHeight(34)
+        right.setMinimumWidth(360)
+
         split.addWidget(left); split.addWidget(right); split.setSizes([1280, 390]); split.setStretchFactor(0, 5); split.setStretchFactor(1, 2); split.setChildrenCollapsible(False)
 
     def _setup_menu(self):
@@ -1675,8 +1719,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         backtest_action.triggered.connect(self.open_backtest)
         screener_action = tools_menu.addAction("Dynamic Screener")
         screener_action.triggered.connect(self.open_screener)
-        metrics_action = tools_menu.addAction("Metrics & Competitors")
-        metrics_action.triggered.connect(self.open_metrics_trends)
         dashboard_action = tools_menu.addAction("Financial Metrics Dashboard")
         dashboard_action.triggered.connect(self.open_financial_dashboard)
         statements_action = tools_menu.addAction("Financial Statements")
@@ -1696,6 +1738,13 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             QSplitter::handle { background: #1a2433; }
             """
         )
+
+    def open_ai_chat_window(self):
+        if self.main_ai_window is None:
+            self.main_ai_window = AIChatDialog(self, self.ask_ai_main)
+        self.main_ai_window.show()
+        self.main_ai_window.raise_()
+        self.main_ai_window.activateWindow()
 
     def update_ticker_tape(self):
         symbols = [self.current_ticker] + DEFAULT_UNIVERSE[:14]
@@ -1924,8 +1973,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         }
         return context
 
-    def ask_ai_main(self):
-        prompt = self.chat_input_main.text().strip()
+    def ask_ai_main(self, prompt, output_widget):
         if not prompt:
             return
 
@@ -1949,7 +1997,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
                 api_key = ""
 
         if not api_key or api_key in {"sk-", "sk-..."}:
-            self.chat_history_main.append(f"[System] Invalid API key. Put OPENAI_API_KEY=sk-... in {OPENAI_KEY_FILE}")
+            output_widget.append(f"[System] Invalid API key. Put OPENAI_API_KEY=sk-... in {OPENAI_KEY_FILE}")
             return
 
         context = self._build_main_ai_context()
@@ -1968,15 +2016,14 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             method="POST",
         )
 
-        self.chat_history_main.append(f"[You] {prompt}")
+        output_widget.append(f"[You] {prompt}")
         try:
             with request.urlopen(req, timeout=45) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             ans = data.get("choices", [{}])[0].get("message", {}).get("content", "No answer")
         except Exception as exc:
             ans = f"Request failed: {exc}"
-        self.chat_history_main.append(f"[AI] {ans}")
-        self.chat_input_main.clear()
+        output_widget.append(f"[AI] {ans}")
 
     def persist_market_snapshot(self, signal, price):
         os.makedirs(CFG_FOLDER, exist_ok=True)
@@ -2195,9 +2242,20 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
     def _get_frames(self, ticker, freq):
         tk = yfinance.Ticker(ticker)
         q = freq == "Quarterly"
-        if q:
-            return tk.quarterly_financials, tk.quarterly_balance_sheet, tk.quarterly_cashflow, tk.info or {}
-        return tk.financials, tk.balance_sheet, tk.cashflow, tk.info or {}
+        try:
+            if q:
+                fin = tk.get_income_stmt(freq="quarterly")
+                bal = tk.get_balance_sheet(freq="quarterly")
+                cf = tk.get_cashflow(freq="quarterly")
+            else:
+                fin = tk.get_income_stmt(freq="yearly")
+                bal = tk.get_balance_sheet(freq="yearly")
+                cf = tk.get_cashflow(freq="yearly")
+        except Exception:
+            fin = tk.quarterly_financials if q else tk.financials
+            bal = tk.quarterly_balance_sheet if q else tk.balance_sheet
+            cf = tk.quarterly_cashflow if q else tk.cashflow
+        return fin, bal, cf, tk.info or {}
 
     @staticmethod
     def _const_series(value, index):
@@ -2209,8 +2267,16 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
     def _limit_points(series, freq):
         if series is None or not isinstance(series, pd.Series):
             return pd.Series(dtype=float)
-        n = 40 if freq == "Quarterly" else 20
-        return series.sort_index().tail(n)
+        s = series.dropna().sort_index()
+        if s.empty:
+            return s
+        if freq == "Annual":
+            if isinstance(s.index, pd.DatetimeIndex):
+                end = s.index.max()
+                start = end - pd.DateOffset(years=15)
+                s = s[s.index >= start]
+            return s.tail(15)
+        return s.tail(60)
 
     @staticmethod
     def metric_registry():
@@ -2565,8 +2631,10 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         self.peer_metric_combo = QComboBox(); self.peer_metric_combo.addItems([m for m in self.metric_registry().keys()])
         self.load_btn = QPushButton("Load Financial Dashboard")
         self.load_btn.clicked.connect(self.load_dashboard)
+        self.open_statements_btn = QPushButton("Open statements")
+        self.open_statements_btn.clicked.connect(lambda: FinancialStatementsWindow(self, self.ticker_edit.text().strip().upper() or self.parent_window.current_ticker).exec_())
         for w in [QLabel("Ticker"), self.ticker_edit, QLabel("Frequency"), self.freq_combo, QLabel("Theme"), self.theme_combo,
-                  self.overlay_checkbox, QLabel("Peer metric"), self.peer_metric_combo, QLabel("Peers"), self.peer_input, self.load_btn]:
+                  self.overlay_checkbox, QLabel("Peer metric"), self.peer_metric_combo, QLabel("Peers"), self.peer_input, self.load_btn, self.open_statements_btn]:
             top.addWidget(w)
         top.addStretch(1)
         layout.addLayout(top)
@@ -2580,21 +2648,27 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
 
         metrics_tab = QWidget()
         metrics_layout = QVBoxLayout(metrics_tab)
-        self.health_panel = QTextBrowser(); self.health_panel.setMaximumHeight(130)
+        self.health_panel = QTextBrowser(); self.health_panel.setMaximumHeight(180)
         self.health_panel.setText("Company health snapshot will appear here")
         self.peer_plot = pg.PlotWidget(); self.peer_plot.setBackground("#0b111c"); self.peer_plot.showGrid(x=True, y=True, alpha=0.15)
-        self.peer_plot.setMaximumHeight(220)
-        metrics_layout.addWidget(QLabel("Quick health snapshot"))
-        metrics_layout.addWidget(self.health_panel)
-        metrics_layout.addWidget(QLabel("Peer comparison"))
-        metrics_layout.addWidget(self.peer_plot)
+        self.peer_plot.setMaximumHeight(320)
+        summary_top = QWidget(); summary_layout = QVBoxLayout(summary_top)
+        summary_layout.addWidget(QLabel("Quick health snapshot"))
+        summary_layout.addWidget(self.health_panel)
+        summary_layout.addWidget(QLabel("Peer comparison"))
+        summary_layout.addWidget(self.peer_plot)
 
         self.toolbox = QToolBox()
         self.scroll = QScrollArea(); self.scroll.setWidgetResizable(True)
         self.container = QWidget(); self.container_layout = QVBoxLayout(self.container)
         self.container_layout.addWidget(self.toolbox); self.container_layout.addStretch(1)
         self.scroll.setWidget(self.container)
-        metrics_layout.addWidget(self.scroll, 1)
+        self.metrics_splitter = QSplitter(Qt.Vertical)
+        self.metrics_splitter.addWidget(summary_top)
+        self.metrics_splitter.addWidget(self.scroll)
+        self.metrics_splitter.setChildrenCollapsible(False)
+        self.metrics_splitter.setSizes([400, 600])
+        metrics_layout.addWidget(self.metrics_splitter, 1)
 
         valuation_tab = QWidget(); valuation_layout = QVBoxLayout(valuation_tab)
         self.valuation_summary = QTextBrowser(); self.valuation_summary.setMaximumHeight(200)
@@ -2633,6 +2707,10 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         self.tabs.addTab(report_tab, "Investment Report")
         layout.addWidget(self.tabs, 1)
 
+        for ctrl in [self.ticker_edit, self.freq_combo, self.theme_combo, self.peer_metric_combo, self.peer_input]:
+            ctrl.setMinimumWidth(170)
+            ctrl.setMinimumHeight(34)
+
     def _theme(self):
         self.setStyleSheet(
             """
@@ -2656,6 +2734,13 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             )
         else:
             self._theme()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "metrics_splitter"):
+            total = max(self.metrics_splitter.height(), 1)
+            top = int(total * 0.40)
+            self.metrics_splitter.setSizes([top, total - top])
 
     def _clear_toolbox(self):
         while self.toolbox.count():
@@ -2941,11 +3026,9 @@ class StartupHubWindow(QMainWindow):
         self.open_screener_btn.clicked.connect(lambda: self.open_from_terminal("screener"))
         self.open_backtest_btn = QPushButton("Open Backtest Lab")
         self.open_backtest_btn.clicked.connect(lambda: self.open_from_terminal("backtest"))
-        self.open_metrics_btn = QPushButton("Open Metrics & Competitors")
-        self.open_metrics_btn.clicked.connect(lambda: self.open_from_terminal("metrics"))
         self.open_dashboard_btn = QPushButton("Open Financial Dashboard")
         self.open_dashboard_btn.clicked.connect(lambda: self.open_from_terminal("dashboard"))
-        for b in [self.open_terminal_btn, self.open_screener_btn, self.open_backtest_btn, self.open_metrics_btn, self.open_dashboard_btn]:
+        for b in [self.open_terminal_btn, self.open_screener_btn, self.open_backtest_btn, self.open_dashboard_btn]:
             btn_row.addWidget(b)
         layout.addLayout(btn_row)
 
@@ -3000,8 +3083,6 @@ class StartupHubWindow(QMainWindow):
             wnd.open_screener()
         elif what == "backtest":
             wnd.open_backtest()
-        elif what == "metrics":
-            wnd.open_metrics_trends()
         elif what == "dashboard":
             wnd.open_financial_dashboard()
 
