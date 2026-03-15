@@ -1394,17 +1394,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         form.addRow("Ticker", self.ticker_edit)
         form.addRow("Period", self.period_combo)
         form.addRow("Interval", self.interval_combo)
-        self.win_width_spin = QSpinBox(); self.win_width_spin.setRange(900, 4000); self.win_width_spin.setValue(self.width())
-        self.win_height_spin = QSpinBox(); self.win_height_spin.setRange(700, 2400); self.win_height_spin.setValue(self.height())
-        size_row = QHBoxLayout()
-        size_row.addWidget(QLabel("W")); size_row.addWidget(self.win_width_spin)
-        size_row.addWidget(QLabel("H")); size_row.addWidget(self.win_height_spin)
-        self.apply_size_btn = QPushButton("Apply size")
-        self.apply_size_btn.clicked.connect(lambda: self.resize(self.win_width_spin.value(), self.win_height_spin.value()))
-        self.maximize_btn = QPushButton("Maximize")
-        self.maximize_btn.clicked.connect(self.showMaximized)
-        size_row.addWidget(self.apply_size_btn); size_row.addWidget(self.maximize_btn)
-        form.addRow("Window", size_row)
         rl.addLayout(form)
 
         rl.addWidget(QLabel("Indicators"))
@@ -1466,16 +1455,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             QSplitter::handle { background: #1a2433; }
             """
         )
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if hasattr(self, "win_width_spin"):
-            self.win_width_spin.blockSignals(True)
-            self.win_height_spin.blockSignals(True)
-            self.win_width_spin.setValue(self.width())
-            self.win_height_spin.setValue(self.height())
-            self.win_width_spin.blockSignals(False)
-            self.win_height_spin.blockSignals(False)
 
     def fetch_ticker_info(self, ticker):
         now = time.time()
