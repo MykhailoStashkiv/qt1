@@ -1538,18 +1538,89 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         use_optimized = self.param_mode_combo.currentText() == "Optimized params"
 
         self.scan_busy = True
-        thread = QThread(self)
+        # NOTE:
+        # A crash was reported on Windows (0xC0000005) while cycling workers per ticker.
+        # To keep scanning stable across large universes, run one ticker synchronously per timer tick.
+        self.scan_next_sync(ticker, period, interval, use_optimized)
+
+    def scan_next_sync(self, ticker, period, interval, use_optimized):
         worker = ScreenerScanWorker(self.parent_window, self.cache, ticker, period, interval, use_optimized)
-        self.worker_thread = thread
-        self.worker = worker
-        worker.moveToThread(thread)
-        thread.started.connect(worker.run)
-        worker.finished.connect(self.on_worker_finished)
-        worker.failed.connect(self.on_worker_failed)
-        worker.finished.connect(lambda *_ , t=thread: t.quit())
-        worker.failed.connect(lambda *_ , t=thread: t.quit())
-        thread.finished.connect(lambda t=thread, w=worker: self.on_worker_thread_finished(t, w))
-        thread.start()
+        try:
+            df = worker.fetch_market_data(worker.ticker, worker.period, worker.interval, force_refresh=False)
+            if df.empty:
+                self.on_worker_failed(f"{worker.ticker}: no data")
+                return
+
+            optimized = None
+            opt_params = None
+            if worker.use_optimized:
+                optimized = worker.parent_window.get_optimized_record(worker.ticker, worker.period, worker.interval)
+                opt_params = optimized.get("params") if optimized else None
+
+            main_signal, _ = worker.compute_signal(df, params=opt_params)
+            votes = worker.indicator_votes(df, params=opt_params)
+            line_sig = votes.get("LINE", "NEUTRAL")
+            merged_params = worker.merge_indicator_params(opt_params)
+            rsi_period = int(merged_params.get("rsi_period", 14))
+            rsi = worker.compute_rsi(df, period=rsi_period).iloc[-1] if len(df) > 20 else np.nan
+            macd, macd_sig, _ = worker.compute_macd(
+                df,
+                int(merged_params["macd_fast"]),
+                int(merged_params["macd_slow"]),
+                int(merged_params["macd_signal"]),
+            )
+            trend_span = int(merged_params.get("ema_slow", 50))
+            trend = "Up" if df["Close"].iloc[-1] > df["Close"].ewm(span=trend_span).mean().iloc[-1] else "Down"
+
+            bt_metrics = (optimized or {}).get("metrics", {})
+            try:
+                info = yfinance.Ticker(worker.ticker).info
+            except Exception:
+                info = {}
+
+            row = {
+                "Ticker": worker.ticker,
+                "Price": float(df["Close"].iloc[-1]),
+                "Signal": main_signal,
+                "EMA20": votes.get("EMA20", "n/a"),
+                "EMA50": votes.get("EMA50", "n/a"),
+                "SMA20": votes.get("SMA20", "n/a"),
+                "SMA50": votes.get("SMA50", "n/a"),
+                "RSI_SIG": votes.get("RSI", "n/a"),
+                "MACD_SIG": votes.get("MACD", "n/a"),
+                "STOCH_SIG": votes.get("STOCH", "n/a"),
+                "ATR_SIG": votes.get("ATR", "n/a"),
+                "ADX_SIG": votes.get("ADX", "n/a"),
+                "LINE_SIG": votes.get("LINE", "n/a"),
+                "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
+                "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
+                "Trend": trend,
+                "BT_Return%": bt_metrics.get("Return%", np.nan),
+                "BT_Sharpe": bt_metrics.get("Sharpe", np.nan),
+                "BT_WinRate%": bt_metrics.get("WinRate%", np.nan),
+                "BT_Risk%": bt_metrics.get("Risk%", np.nan),
+                "BT_Trades": bt_metrics.get("Trades", 0),
+                "LineSignal": line_sig,
+                "MarketCap": info.get("marketCap", "n/a"),
+                "EnterpriseValue": info.get("enterpriseValue", "n/a"),
+                "PE": info.get("trailingPE", "n/a"),
+                "ForwardPE": info.get("forwardPE", "n/a"),
+                "PB": info.get("priceToBook", "n/a"),
+                "PS": info.get("priceToSalesTrailing12Months", "n/a"),
+                "ROE": info.get("returnOnEquity", "n/a"),
+                "ROA": info.get("returnOnAssets", "n/a"),
+                "Debt/Equity": info.get("debtToEquity", "n/a"),
+                "CurrentRatio": info.get("currentRatio", "n/a"),
+                "QuickRatio": info.get("quickRatio", "n/a"),
+                "TargetMean": info.get("targetMeanPrice", "n/a"),
+                "Recommendation": f"{info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')})",
+            }
+            self.on_worker_finished(row, f"{worker.ticker}: {main_signal}")
+        except Exception as exc:
+            tb = traceback.format_exc(limit=20)
+            self.on_worker_failed(f"{ticker}: sync worker error: {exc}\n{tb}")
+        finally:
+            self.scan_busy = False
 
     def on_worker_finished(self, row, message):
         self.rows.append(row)
