@@ -35,6 +35,7 @@ from PyQt5.QtWidgets import (
     QTextBrowser,
     QScrollArea,
     QToolBox,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -2041,20 +2042,30 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
 
 class MetricChartCard(QWidget):
-    def __init__(self, title, value_type, series, description=""):
+    def __init__(self, title, value_type, series, description="", formula="", chart_type="line", overlay_series=None):
         super().__init__()
         self.value_type = value_type
         self.series = series
+        self.overlay_series = overlay_series
+        self.chart_type = chart_type
+        self.definition = description
+        self.formula = formula
+
         lay = QVBoxLayout(self)
         self.title = QLabel(title)
         self.subtitle = QLabel(description)
         self.subtitle.setStyleSheet("color:#9ea9b7;font-size:9pt;")
+        self.state_label = QLabel("")
+        self.state_label.setStyleSheet("color:#f6a500;font-size:9pt;")
         self.plot = pg.PlotWidget()
         self.plot.setBackground("#0b111c")
         self.plot.showGrid(x=True, y=True, alpha=0.15)
+
+        self.title.setToolTip(f"{title}\n\n{description}\n\nFormula: {formula or 'n/a'}")
         lay.addWidget(self.title)
         if description:
             lay.addWidget(self.subtitle)
+        lay.addWidget(self.state_label)
         lay.addWidget(self.plot)
         self._render()
 
@@ -2073,26 +2084,81 @@ class MetricChartCard(QWidget):
 
     def _render(self):
         self.plot.clear()
+        self.state_label.setText("")
         if self.series is None or len(self.series.dropna()) == 0:
             self.plot.setTitle("Insufficient data")
             return
+
         s = self.series.dropna()
+        if len(s) < 6:
+            self.state_label.setText("Limited historical data")
+
         xs = np.arange(len(s))
         ys = s.astype(float).values
-        self.plot.plot(xs, ys, pen=pg.mkPen("#4ac6ff", width=1.8), symbol='o', symbolSize=4, symbolBrush="#f6a500")
         labels = [str(i)[:10] for i in s.index]
-        ax = self.plot.getAxis('bottom')
-        ax.setTicks([list(zip(xs, labels))])
+        self.plot.getAxis('bottom').setTicks([list(zip(xs, labels))])
+
+        pen = pg.mkPen("#4ac6ff", width=1.8)
+        if self.chart_type == "bar":
+            bars = pg.BarGraphItem(x=xs, height=ys, width=0.6, brush="#4ac6ff")
+            self.plot.addItem(bars)
+        else:
+            line = self.plot.plot(xs, ys, pen=pen, symbol='o', symbolSize=4, symbolBrush="#f6a500")
+            fill = pg.FillBetweenItem(line, self.plot.plot(xs, np.zeros_like(ys), pen=None), brush=(74, 198, 255, 40))
+            self.plot.addItem(fill)
+
+        if self.overlay_series is not None and len(self.overlay_series.dropna()) > 1:
+            ov = self.overlay_series.dropna()
+            ix = ov.index.intersection(s.index)
+            if len(ix) > 1:
+                base_metric = s.loc[ix].iloc[0]
+                base_price = ov.loc[ix].iloc[0]
+                if base_metric not in [0, np.nan] and base_price not in [0, np.nan]:
+                    m_norm = (s.loc[ix] / base_metric) * 100
+                    p_norm = (ov.loc[ix] / base_price) * 100
+                    x2 = np.arange(len(ix))
+                    self.plot.plot(x2, p_norm.values.astype(float), pen=pg.mkPen("#ff8a00", width=1.4, style=Qt.DashLine), symbol=None)
+                    self.plot.plot(x2, m_norm.values.astype(float), pen=pg.mkPen("#4ac6ff", width=1.8))
+                    self.state_label.setText((self.state_label.text() + " | " if self.state_label.text() else "") + "Overlay: normalized vs price")
+
+        self._x_vals = xs
+        self._y_vals = ys
+        self._labels = labels
+        if hasattr(self, "_proxy") and self._proxy is not None:
+            self._proxy = None
+        self._proxy = pg.SignalProxy(self.plot.scene().sigMouseMoved, rateLimit=60, slot=self._on_mouse_moved)
+
         self.plot.setTitle(f"Latest: {self._fmt(float(ys[-1]))} | {labels[-1]}")
+
+    def _on_mouse_moved(self, evt):
+        if self.series is None or len(getattr(self, "_x_vals", [])) == 0:
+            return
+        pos = evt[0]
+        vb = self.plot.getPlotItem().vb
+        if not self.plot.sceneBoundingRect().contains(pos):
+            return
+        mouse_point = vb.mapSceneToView(pos)
+        x = int(round(mouse_point.x()))
+        if x < 0 or x >= len(self._x_vals):
+            return
+        y = float(self._y_vals[x])
+        label = self._labels[x]
+        QToolTip.showText(self.plot.mapToGlobal(self.plot.mapFromScene(pos)), f"{label}\n{self._fmt(y)}")
 
 
 class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
+    CATEGORY_ORDER = [
+        "Growth", "Margins", "Profitability / Returns", "Cash Flow", "Liquidity",
+        "Debt / Solvency", "Valuation", "Efficiency", "Financial Health / Risk",
+        "Per-share Metrics", "Optional Sector Metrics",
+    ]
+
     def __init__(self, parent):
         super().__init__(parent)
         self.parent_window = parent
         self.cache = parent.cache
         self.setWindowTitle("Financial Metrics Dashboard")
-        self.resize(1650, 980)
+        self.resize(1700, 1000)
         self._build_ui()
         self._theme()
 
@@ -2111,8 +2177,8 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             if nm in frame.index:
                 s = pd.to_numeric(frame.loc[nm], errors="coerce")
                 s.index = pd.to_datetime(s.index, errors='coerce')
-                s = s.dropna()
-                return s.sort_index()
+                s = s.dropna().sort_index()
+                return s
         return pd.Series(dtype=float)
 
     def _get_frames(self, ticker, freq):
@@ -2122,12 +2188,149 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             return tk.quarterly_financials, tk.quarterly_balance_sheet, tk.quarterly_cashflow, tk.info or {}
         return tk.financials, tk.balance_sheet, tk.cashflow, tk.info or {}
 
-    def _const_series(self, value, index):
+    @staticmethod
+    def _const_series(value, index):
         if index is None or len(index) == 0 or value is None:
             return pd.Series(dtype=float)
         return pd.Series([value] * len(index), index=index)
 
-    def _build_metric_entries(self, fin, bal, cf, info):
+    @staticmethod
+    def _limit_points(series, freq):
+        if series is None or not isinstance(series, pd.Series):
+            return pd.Series(dtype=float)
+        n = 40 if freq == "Quarterly" else 20
+        return series.sort_index().tail(n)
+
+    @staticmethod
+    def metric_registry():
+        return {
+            # Growth
+            "revenue": {"displayName": "Revenue", "category": "Growth", "valueType": "currency", "description": "Top-line sales.", "formula": "Reported"},
+            "revenue_yoy": {"displayName": "Revenue Growth YoY", "category": "Growth", "valueType": "percent", "description": "Year-over-year growth.", "formula": "Revenue_t/Revenue_t-1 - 1"},
+            "revenue_qoq": {"displayName": "Revenue Growth QoQ", "category": "Growth", "valueType": "percent", "description": "Quarter-over-quarter growth.", "formula": "Revenue_t/Revenue_t-1 - 1"},
+            "revenue_cagr": {"displayName": "Revenue CAGR", "category": "Growth", "valueType": "percent", "description": "Compounded growth.", "formula": "(Last/First)^(1/n)-1"},
+            "gross_profit": {"displayName": "Gross Profit", "category": "Growth", "valueType": "currency", "description": "Revenue minus COGS.", "formula": "Reported"},
+            "gross_profit_growth": {"displayName": "Gross Profit Growth", "category": "Growth", "valueType": "percent", "description": "Growth in gross profit.", "formula": "GP_t/GP_t-1 - 1"},
+            "operating_income": {"displayName": "Operating Income", "category": "Growth", "valueType": "currency", "description": "Operating profit.", "formula": "Reported"},
+            "operating_income_growth": {"displayName": "Operating Income Growth", "category": "Growth", "valueType": "percent", "description": "Growth in op income.", "formula": "OI_t/OI_t-1 - 1"},
+            "ebitda": {"displayName": "EBITDA", "category": "Growth", "valueType": "currency", "description": "Earnings before D&A.", "formula": "Reported"},
+            "ebitda_growth": {"displayName": "EBITDA Growth", "category": "Growth", "valueType": "percent", "description": "Growth in EBITDA.", "formula": "EBITDA_t/EBITDA_t-1 - 1"},
+            "ebit": {"displayName": "EBIT", "category": "Growth", "valueType": "currency", "description": "Operating earnings.", "formula": "Reported"},
+            "net_income": {"displayName": "Net Income", "category": "Growth", "valueType": "currency", "description": "Bottom-line earnings.", "formula": "Reported"},
+            "net_income_growth": {"displayName": "Net Income Growth", "category": "Growth", "valueType": "percent", "description": "Growth in net income.", "formula": "NI_t/NI_t-1 - 1"},
+            "eps_basic": {"displayName": "EPS Basic", "category": "Growth", "valueType": "perShare", "description": "Earnings per share.", "formula": "Net Income / Shares"},
+            "eps_diluted": {"displayName": "EPS Diluted", "category": "Growth", "valueType": "perShare", "description": "Diluted earnings per share.", "formula": "Net Income / Diluted Shares"},
+            "eps_growth": {"displayName": "EPS Growth", "category": "Growth", "valueType": "percent", "description": "Growth in EPS.", "formula": "EPS_t/EPS_t-1 - 1"},
+            "operating_cash_flow": {"displayName": "Operating Cash Flow", "category": "Cash Flow", "valueType": "currency", "description": "Cash from operations.", "formula": "Reported"},
+            "operating_cash_flow_growth": {"displayName": "Operating Cash Flow Growth", "category": "Cash Flow", "valueType": "percent", "description": "Growth in OCF.", "formula": "OCF_t/OCF_t-1 - 1"},
+            "free_cash_flow": {"displayName": "Free Cash Flow", "category": "Cash Flow", "valueType": "currency", "description": "Cash after capex.", "formula": "OCF - CapEx"},
+            "free_cash_flow_growth": {"displayName": "Free Cash Flow Growth", "category": "Cash Flow", "valueType": "percent", "description": "Growth in FCF.", "formula": "FCF_t/FCF_t-1 - 1"},
+            "dividend_per_share": {"displayName": "Dividend per Share", "category": "Per-share Metrics", "valueType": "perShare", "description": "Dividend distributed per share.", "formula": "Dividends / Shares"},
+            "dividend_growth": {"displayName": "Dividend Growth", "category": "Per-share Metrics", "valueType": "percent", "description": "Growth in DPS.", "formula": "DPS_t/DPS_t-1 - 1"},
+            "share_count": {"displayName": "Share Count Outstanding", "category": "Per-share Metrics", "valueType": "integer", "description": "Outstanding shares.", "formula": "Reported"},
+            "share_count_dilution": {"displayName": "Share Count Dilution", "category": "Per-share Metrics", "valueType": "percent", "description": "Growth in shares (dilution).", "formula": "Shares_t/Shares_t-1 - 1"},
+
+            # Margins
+            "gross_margin": {"displayName": "Gross Margin", "category": "Margins", "valueType": "percent", "description": "Gross profit margin.", "formula": "Gross Profit / Revenue"},
+            "operating_margin": {"displayName": "Operating Margin", "category": "Margins", "valueType": "percent", "description": "Operating margin.", "formula": "Operating Income / Revenue"},
+            "ebitda_margin": {"displayName": "EBITDA Margin", "category": "Margins", "valueType": "percent", "description": "EBITDA margin.", "formula": "EBITDA / Revenue"},
+            "ebit_margin": {"displayName": "EBIT Margin", "category": "Margins", "valueType": "percent", "description": "EBIT margin.", "formula": "EBIT / Revenue"},
+            "net_profit_margin": {"displayName": "Net Profit Margin", "category": "Margins", "valueType": "percent", "description": "Net margin.", "formula": "Net Income / Revenue"},
+            "free_cash_flow_margin": {"displayName": "FCF Margin", "category": "Margins", "valueType": "percent", "description": "FCF margin.", "formula": "FCF / Revenue"},
+            "operating_cash_flow_margin": {"displayName": "Operating Cash Flow Margin", "category": "Margins", "valueType": "percent", "description": "OCF margin.", "formula": "OCF / Revenue"},
+            "pretax_margin": {"displayName": "Pretax Margin", "category": "Margins", "valueType": "percent", "description": "Pretax margin.", "formula": "Pretax Income / Revenue"},
+
+            # Profitability / Returns
+            "roe": {"displayName": "ROE", "category": "Profitability / Returns", "valueType": "percent", "description": "Return on equity.", "formula": "Net Income / Avg Equity"},
+            "roa": {"displayName": "ROA", "category": "Profitability / Returns", "valueType": "percent", "description": "Return on assets.", "formula": "Net Income / Avg Assets"},
+            "roic": {"displayName": "ROIC", "category": "Profitability / Returns", "valueType": "percent", "description": "Return on invested capital.", "formula": "Operating Income / (Debt+Equity)"},
+            "roce": {"displayName": "ROCE", "category": "Profitability / Returns", "valueType": "percent", "description": "Return on capital employed.", "formula": "EBIT / (Assets - Current Liabilities)"},
+            "rotic": {"displayName": "Return on Invested Capital (After Tax)", "category": "Profitability / Returns", "valueType": "percent", "description": "After-tax return on invested capital.", "formula": "NOPAT / Invested Capital"},
+
+            # Cash Flow quality and extras
+            "cash_conversion": {"displayName": "Cash Conversion (FCF / Net Income)", "category": "Cash Flow", "valueType": "ratio", "description": "Earnings converted to free cash.", "formula": "FCF / Net Income"},
+            "accrual_ratio": {"displayName": "Accrual Ratio", "category": "Financial Health / Risk", "valueType": "ratio", "description": "Quality of earnings proxy.", "formula": "(NI - OCF) / Avg Assets"},
+            "capex": {"displayName": "CapEx", "category": "Cash Flow", "valueType": "currency", "description": "Capital expenditures.", "formula": "Reported"},
+            "capex_revenue": {"displayName": "CapEx / Revenue", "category": "Cash Flow", "valueType": "ratio", "description": "CapEx intensity.", "formula": "CapEx / Revenue"},
+            "capex_ocf": {"displayName": "CapEx / Operating Cash Flow", "category": "Cash Flow", "valueType": "ratio", "description": "CapEx burden on OCF.", "formula": "CapEx / OCF"},
+            "sbc": {"displayName": "SBC", "category": "Cash Flow", "valueType": "currency", "description": "Stock-based compensation.", "formula": "Reported"},
+            "sbc_revenue": {"displayName": "SBC / Revenue", "category": "Cash Flow", "valueType": "percent", "description": "SBC load on revenue.", "formula": "SBC / Revenue"},
+
+            # Liquidity
+            "current_ratio": {"displayName": "Current Ratio", "category": "Liquidity", "valueType": "ratio", "description": "Short-term liquidity.", "formula": "Current Assets / Current Liabilities"},
+            "quick_ratio": {"displayName": "Quick Ratio", "category": "Liquidity", "valueType": "ratio", "description": "Acid-test ratio.", "formula": "(Current Assets - Inventory) / Current Liabilities"},
+            "cash_ratio": {"displayName": "Cash Ratio", "category": "Liquidity", "valueType": "ratio", "description": "Most conservative liquidity ratio.", "formula": "Cash / Current Liabilities"},
+            "working_capital": {"displayName": "Working Capital", "category": "Liquidity", "valueType": "currency", "description": "Current assets minus current liabilities.", "formula": "CA - CL"},
+            "operating_cash_flow_ratio": {"displayName": "Operating Cash Flow Ratio", "category": "Liquidity", "valueType": "ratio", "description": "OCF coverage of current liabilities.", "formula": "OCF / Current Liabilities"},
+
+            # Debt/Solvency
+            "total_debt": {"displayName": "Total Debt", "category": "Debt / Solvency", "valueType": "currency", "description": "Total debt load.", "formula": "Reported"},
+            "short_term_debt": {"displayName": "Short-term Debt", "category": "Debt / Solvency", "valueType": "currency", "description": "Debt due within one year.", "formula": "Reported"},
+            "long_term_debt": {"displayName": "Long-term Debt", "category": "Debt / Solvency", "valueType": "currency", "description": "Debt due after one year.", "formula": "Reported"},
+            "net_debt": {"displayName": "Net Debt", "category": "Debt / Solvency", "valueType": "currency", "description": "Debt net of cash.", "formula": "Total Debt - Cash"},
+            "debt_to_equity": {"displayName": "Debt to Equity", "category": "Debt / Solvency", "valueType": "ratio", "description": "Leverage ratio.", "formula": "Debt / Equity"},
+            "debt_to_assets": {"displayName": "Debt to Assets", "category": "Debt / Solvency", "valueType": "ratio", "description": "Debt burden on assets.", "formula": "Debt / Assets"},
+            "net_debt_to_ebitda": {"displayName": "Net Debt to EBITDA", "category": "Debt / Solvency", "valueType": "ratio", "description": "Debt service pressure.", "formula": "Net Debt / EBITDA"},
+            "total_debt_to_ebitda": {"displayName": "Total Debt to EBITDA", "category": "Debt / Solvency", "valueType": "ratio", "description": "Debt service pressure.", "formula": "Total Debt / EBITDA"},
+            "interest_coverage": {"displayName": "Interest Coverage", "category": "Debt / Solvency", "valueType": "ratio", "description": "Ability to service interest.", "formula": "EBIT / Interest Expense"},
+            "fixed_charge_coverage": {"displayName": "Fixed Charge Coverage", "category": "Debt / Solvency", "valueType": "ratio", "description": "Fixed obligations coverage proxy.", "formula": "(EBIT + Lease) / (Interest + Lease)"},
+            "equity_ratio": {"displayName": "Equity Ratio", "category": "Debt / Solvency", "valueType": "ratio", "description": "Equity financed assets share.", "formula": "Equity / Assets"},
+
+            # Valuation
+            "market_cap": {"displayName": "Market Cap", "category": "Valuation", "valueType": "currency", "description": "Equity market value.", "formula": "Price * Shares"},
+            "enterprise_value": {"displayName": "Enterprise Value", "category": "Valuation", "valueType": "currency", "description": "Firm value.", "formula": "Market Cap + Debt - Cash"},
+            "pe": {"displayName": "P/E", "category": "Valuation", "valueType": "ratio", "description": "Price to earnings.", "formula": "Price / EPS"},
+            "forward_pe": {"displayName": "Forward P/E", "category": "Valuation", "valueType": "ratio", "description": "Forward valuation.", "formula": "Reported"},
+            "ps": {"displayName": "P/S", "category": "Valuation", "valueType": "ratio", "description": "Price to sales.", "formula": "Market Cap / Revenue"},
+            "pb": {"displayName": "P/B", "category": "Valuation", "valueType": "ratio", "description": "Price to book.", "formula": "Market Cap / Equity"},
+            "pfcf": {"displayName": "P/FCF", "category": "Valuation", "valueType": "ratio", "description": "Price to free cash flow.", "formula": "Market Cap / FCF"},
+            "ev_revenue": {"displayName": "EV/Revenue", "category": "Valuation", "valueType": "ratio", "description": "Enterprise value to revenue.", "formula": "EV / Revenue"},
+            "ev_sales": {"displayName": "EV/Sales", "category": "Valuation", "valueType": "ratio", "description": "Enterprise value to sales.", "formula": "EV / Sales"},
+            "ev_ebitda": {"displayName": "EV/EBITDA", "category": "Valuation", "valueType": "ratio", "description": "Enterprise value to EBITDA.", "formula": "EV / EBITDA"},
+            "ev_ebit": {"displayName": "EV/EBIT", "category": "Valuation", "valueType": "ratio", "description": "Enterprise value to EBIT.", "formula": "EV / EBIT"},
+            "peg": {"displayName": "PEG", "category": "Valuation", "valueType": "ratio", "description": "P/E adjusted by growth.", "formula": "P/E / EPS growth"},
+            "dividend_yield": {"displayName": "Dividend Yield", "category": "Valuation", "valueType": "percent", "description": "Dividend income yield.", "formula": "DPS / Price"},
+            "earnings_yield": {"displayName": "Earnings Yield", "category": "Valuation", "valueType": "percent", "description": "Inverse of P/E.", "formula": "EPS / Price"},
+            "fcf_yield": {"displayName": "Free Cash Flow Yield", "category": "Valuation", "valueType": "percent", "description": "Cash flow yield on market cap.", "formula": "FCF / Market Cap"},
+            "buyback_yield": {"displayName": "Buyback Yield", "category": "Valuation", "valueType": "percent", "description": "Share count reduction yield.", "formula": "-ΔShares"},
+            "shareholder_yield": {"displayName": "Shareholder Yield", "category": "Valuation", "valueType": "percent", "description": "Dividend + buyback yield.", "formula": "Dividend Yield + Buyback Yield"},
+
+            # Efficiency
+            "asset_turnover": {"displayName": "Asset Turnover", "category": "Efficiency", "valueType": "ratio", "description": "Revenue generated per asset.", "formula": "Revenue / Avg Assets"},
+            "inventory_turnover": {"displayName": "Inventory Turnover", "category": "Efficiency", "valueType": "ratio", "description": "Inventory usage speed.", "formula": "Revenue / Inventory"},
+            "receivables_turnover": {"displayName": "Receivables Turnover", "category": "Efficiency", "valueType": "ratio", "description": "Collection efficiency.", "formula": "Revenue / Receivables"},
+            "payables_turnover": {"displayName": "Payables Turnover", "category": "Efficiency", "valueType": "ratio", "description": "Payables payment speed.", "formula": "Revenue / Payables"},
+            "working_capital_turnover": {"displayName": "Working Capital Turnover", "category": "Efficiency", "valueType": "ratio", "description": "Revenue vs working capital.", "formula": "Revenue / Working Capital"},
+            "cash_conversion_cycle": {"displayName": "Cash Conversion Cycle", "category": "Efficiency", "valueType": "ratio", "description": "Operating cash cycle length.", "formula": "DSO + DIO - DPO"},
+            "dso": {"displayName": "Days Sales Outstanding", "category": "Efficiency", "valueType": "ratio", "description": "Average collection days.", "formula": "Receivables*365/Revenue"},
+            "dio": {"displayName": "Days Inventory Outstanding", "category": "Efficiency", "valueType": "ratio", "description": "Average inventory days.", "formula": "Inventory*365/Revenue"},
+            "dpo": {"displayName": "Days Payable Outstanding", "category": "Efficiency", "valueType": "ratio", "description": "Average payment days.", "formula": "Payables*365/Revenue"},
+
+            # Risk
+            "altman_z": {"displayName": "Altman Z-Score", "category": "Financial Health / Risk", "valueType": "ratio", "description": "Distress risk proxy.", "formula": "Classic Altman model"},
+            "piotroski_f": {"displayName": "Piotroski F-Score", "category": "Financial Health / Risk", "valueType": "ratio", "description": "Fundamental quality score.", "formula": "9-point accounting score"},
+            "beneish_m": {"displayName": "Beneish M-Score", "category": "Financial Health / Risk", "valueType": "ratio", "description": "Earnings manipulation risk proxy.", "formula": "Beneish model (if fields exist)"},
+            "interest_burden": {"displayName": "Interest Burden Ratio", "category": "Financial Health / Risk", "valueType": "ratio", "description": "Pretax earnings burden from interest.", "formula": "Pretax Income / EBIT"},
+            "tax_burden": {"displayName": "Tax Burden Ratio", "category": "Financial Health / Risk", "valueType": "ratio", "description": "Net income burden from taxes.", "formula": "Net Income / Pretax Income"},
+            "financial_leverage": {"displayName": "Financial Leverage Ratio", "category": "Financial Health / Risk", "valueType": "ratio", "description": "Assets financed by equity multiple.", "formula": "Assets / Equity"},
+
+            # Per-share
+            "eps": {"displayName": "EPS", "category": "Per-share Metrics", "valueType": "perShare", "description": "Earnings per share.", "formula": "Net Income / Shares"},
+            "fcf_per_share": {"displayName": "FCF per Share", "category": "Per-share Metrics", "valueType": "perShare", "description": "Free cash flow per share.", "formula": "FCF / Shares"},
+            "book_value_per_share": {"displayName": "Book Value per Share", "category": "Per-share Metrics", "valueType": "perShare", "description": "Equity per share.", "formula": "Equity / Shares"},
+            "tangible_book_value_per_share": {"displayName": "Tangible Book Value per Share", "category": "Per-share Metrics", "valueType": "perShare", "description": "Tangible equity per share proxy.", "formula": "(Equity - Intangibles) / Shares"},
+            "owner_earnings_per_share": {"displayName": "Owner Earnings per Share", "category": "Per-share Metrics", "valueType": "perShare", "description": "Owner earnings per share proxy.", "formula": "(NI + D&A - CapEx) / Shares"},
+
+            # Optional sector
+            "rule40_fcf": {"displayName": "Rule of 40 (Growth + FCF Margin)", "category": "Optional Sector Metrics", "valueType": "percent", "description": "SaaS rule-of-40 variant.", "formula": "Revenue Growth + FCF Margin"},
+            "rule40_ebitda": {"displayName": "Rule of 40 (Growth + EBITDA Margin)", "category": "Optional Sector Metrics", "valueType": "percent", "description": "SaaS rule-of-40 variant.", "formula": "Revenue Growth + EBITDA Margin"},
+        }
+
+    def _meta(self, metric_id):
+        reg = self.metric_registry()
+        return reg.get(metric_id, {"displayName": metric_id, "category": "Growth", "valueType": "ratio", "description": "", "formula": ""})
+
+    def _build_metric_entries(self, fin, bal, cf, info, freq):
         rev = self._to_series(fin, ["Total Revenue", "Revenue"])
         gp = self._to_series(fin, ["Gross Profit"])
         op_inc = self._to_series(fin, ["Operating Income"])
@@ -2135,7 +2338,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         ebit = self._to_series(fin, ["EBIT"])
         net_inc = self._to_series(fin, ["Net Income", "Net Income Common Stockholders"])
         pretax = self._to_series(fin, ["Pretax Income", "Income Before Tax"])
-        tax_exp = self._to_series(fin, ["Tax Provision", "Tax Rate For Calcs"])  # partial
+        tax_exp = self._to_series(fin, ["Tax Provision", "Tax Rate For Calcs"])
 
         ocf = self._to_series(cf, ["Operating Cash Flow", "Total Cash From Operating Activities"])
         fcf = self._to_series(cf, ["Free Cash Flow"])
@@ -2155,8 +2358,11 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         st_debt = self._to_series(bal, ["Current Debt", "Short Long Term Debt"])
         lt_debt = self._to_series(bal, ["Long Term Debt"])
         shares = self._to_series(bal, ["Ordinary Shares Number", "Share Issued"])
+        retained_earnings = self._to_series(bal, ["Retained Earnings"])
+        total_liabilities = self._to_series(bal, ["Total Liabilities Net Minority Interest", "Total Liabilities"])
+        intangibles = self._to_series(bal, ["Goodwill And Other Intangible Assets", "Goodwill"])
 
-        if fcf.empty and (ocf is not None and capex is not None and not ocf.empty):
+        if fcf.empty and not ocf.empty and not capex.empty:
             fcf = ocf + capex
 
         idx = rev.index if not rev.empty else (net_inc.index if not net_inc.empty else total_assets.index)
@@ -2168,19 +2374,18 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         mcap = self._const_series(info.get("marketCap"), idx)
         ev = self._const_series(info.get("enterpriseValue"), idx)
 
-        # helpers
-        yoy = lambda s: (s.pct_change(1) * 100) if s is not None and len(s) > 1 else pd.Series(dtype=float)
-        cagr = lambda s: pd.Series([((float(s.iloc[-1]) / float(s.iloc[0])) ** (1 / max(len(s)-1,1)) - 1) * 100], index=[s.index[-1]]) if s is not None and len(s) > 1 and s.iloc[0] not in [0, np.nan] else pd.Series(dtype=float)
+        yoy = lambda ss: (ss.pct_change(1) * 100) if isinstance(ss, pd.Series) and len(ss) > 1 else pd.Series(dtype=float)
+        cagr = lambda ss: pd.Series([((float(ss.iloc[-1]) / float(ss.iloc[0])) ** (1 / max(len(ss)-1,1)) - 1) * 100], index=[ss.index[-1]]) if isinstance(ss, pd.Series) and len(ss) > 1 and ss.iloc[0] not in [0, np.nan] else pd.Series(dtype=float)
 
         avg_assets = ((total_assets + total_assets.shift(1)) / 2)
         avg_equity = ((equity + equity.shift(1)) / 2)
 
-        # core derived
         eps = self._safe_div(net_inc, sh)
         dps = self._safe_div(dividends.abs(), sh)
         bps = self._safe_div(equity, sh)
-        tbvps = self._safe_div(equity, sh)
+        tbvps = self._safe_div((equity - intangibles.fillna(0)), sh)
         fcf_ps = self._safe_div(fcf, sh)
+        owner_eps = self._safe_div((net_inc + ebitda.fillna(0) - ebit.fillna(0) - capex.abs().fillna(0)), sh)
 
         gross_m = self._safe_div(gp, rev) * 100
         op_m = self._safe_div(op_inc, rev) * 100
@@ -2195,7 +2400,8 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         roa = self._safe_div(net_inc, avg_assets) * 100
         roic = self._safe_div(op_inc, (total_debt + equity)) * 100
         roce = self._safe_div(ebit, (total_assets - curr_liab)) * 100
-        rotic = self._safe_div(op_inc * (1 - self._safe_div(tax_exp, pretax).fillna(0)), (total_debt + equity)) * 100
+        tax_rate = self._safe_div(tax_exp, pretax).fillna(0)
+        rotic = self._safe_div(op_inc * (1 - tax_rate), (total_debt + equity)) * 100
 
         asset_turn = self._safe_div(rev, avg_assets)
         inv_turn = self._safe_div(rev, inventory)
@@ -2222,6 +2428,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         int_cov = self._safe_div(ebit, int_exp.abs())
         eq_ratio = self._safe_div(equity, total_assets)
         fin_lev = self._safe_div(total_assets, equity)
+        fixed_cov = self._safe_div((ebit + int_exp.abs()), int_exp.abs() + capex.abs())
 
         pe = self._safe_div(price, eps)
         ps = self._safe_div(mcap, rev)
@@ -2244,16 +2451,16 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         capex_ocf = self._safe_div(capex.abs(), ocf)
         sbc_rev = self._safe_div(sbc, rev) * 100
 
-        # Risk scores approximations when available
         wc_assets = self._safe_div(wc, total_assets)
-        re_assets = self._safe_div(self._to_series(bal, ["Retained Earnings"]), total_assets)
+        re_assets = self._safe_div(retained_earnings, total_assets)
         ebit_assets = self._safe_div(ebit, total_assets)
         sales_assets = self._safe_div(rev, total_assets)
-        mve_tl = self._safe_div(mcap, self._to_series(bal, ["Total Liabilities Net Minority Interest", "Total Liabilities"]))
+        mve_tl = self._safe_div(mcap, total_liabilities)
         altman = 1.2*wc_assets + 1.4*re_assets + 3.3*ebit_assets + 0.6*mve_tl + 1.0*sales_assets
+
         piotroski = pd.Series(dtype=float)
         if len(idx) >= 2:
-            score = (
+            piotroski = (
                 (net_inc > 0).astype(int)
                 + (ocf > 0).astype(int)
                 + (roa > roa.shift(1)).astype(int)
@@ -2264,136 +2471,75 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
                 + (gross_m > gross_m.shift(1)).astype(int)
                 + (asset_turn > asset_turn.shift(1)).astype(int)
             )
-            piotroski = score
+
+        beneish = pd.Series(dtype=float)
+        if len(idx) >= 2 and not recv.empty and not rev.empty and not gp.empty and not total_assets.empty:
+            dsri = self._safe_div(self._safe_div(recv, rev), self._safe_div(recv.shift(1), rev.shift(1)))
+            gmi = self._safe_div((1 - self._safe_div(gp, rev).shift(1)), (1 - self._safe_div(gp, rev)))
+            aqi = self._safe_div((1 - self._safe_div(curr_assets + self._to_series(bal, ["Property Plant Equipment", "Net PPE"]), total_assets)),
+                                 (1 - self._safe_div((curr_assets + self._to_series(bal, ["Property Plant Equipment", "Net PPE"]).shift(1)), total_assets.shift(1))))
+            sgi = self._safe_div(rev, rev.shift(1))
+            depi = pd.Series(dtype=float)
+            sga = self._to_series(fin, ["Selling General And Administration", "Selling And Marketing Expense"]) 
+            sgai = self._safe_div(self._safe_div(sga, rev), self._safe_div(sga.shift(1), rev.shift(1))) if not sga.empty else pd.Series(dtype=float)
+            lvgi = self._safe_div(self._safe_div(total_debt + total_liabilities, total_assets), self._safe_div((total_debt + total_liabilities).shift(1), total_assets.shift(1)))
+            tata = self._safe_div((net_inc - ocf), total_assets)
+            beneish = -4.84 + 0.92*dsri + 0.528*gmi + 0.404*aqi + 0.892*sgi + 0.115*depi.fillna(1) - 0.172*sgai.fillna(1) + 4.679*tata - 0.327*lvgi
 
         tax_burden = self._safe_div(net_inc, pretax)
         interest_burden = self._safe_div(pretax, ebit)
 
-        # sector optional
         rule40_fcf = yoy(rev) + fcf_m
         rule40_ebitda = yoy(rev) + ebitda_m
 
         metrics = []
-        def add(mid, title, cat, series, vtype="ratio", desc=""):
-            metrics.append({"id": mid, "title": title, "category": cat, "series": series.dropna() if isinstance(series, pd.Series) else pd.Series(dtype=float), "value_type": vtype, "description": desc})
+        def add(mid, series):
+            m = self._meta(mid)
+            metrics.append({
+                "id": mid,
+                "title": m["displayName"],
+                "category": m["category"],
+                "series": self._limit_points(series, freq),
+                "value_type": m["valueType"],
+                "description": m["description"],
+                "formula": m.get("formula", ""),
+                "chart_type": m.get("chartType", "line"),
+            })
 
-        # Growth
-        add("revenue","Revenue","Growth",rev,"currency")
-        add("revenue_yoy","Revenue growth YoY","Growth",yoy(rev),"percent")
-        add("revenue_qoq","Revenue growth QoQ","Growth",yoy(rev),"percent")
-        add("revenue_cagr","Revenue CAGR","Growth",cagr(rev),"percent")
-        add("gross_profit","Gross profit","Growth",gp,"currency")
-        add("gross_profit_growth","Gross profit growth","Growth",yoy(gp),"percent")
-        add("operating_income","Operating income","Growth",op_inc,"currency")
-        add("operating_income_growth","Operating income growth","Growth",yoy(op_inc),"percent")
-        add("ebitda","EBITDA","Growth",ebitda,"currency")
-        add("ebitda_growth","EBITDA growth","Growth",yoy(ebitda),"percent")
-        add("ebit","EBIT","Growth",ebit,"currency")
-        add("net_income","Net income","Growth",net_inc,"currency")
-        add("net_income_growth","Net income growth","Growth",yoy(net_inc),"percent")
-        add("eps_basic","EPS basic","Growth",eps,"perShare")
-        add("eps_diluted","EPS diluted","Growth",eps,"perShare")
-        add("eps_growth","EPS growth","Growth",eps_g,"percent")
-        add("free_cash_flow","Free cash flow","Cash Flow",fcf,"currency")
-        add("free_cash_flow_growth","Free cash flow growth","Cash Flow",yoy(fcf),"percent")
-        add("operating_cash_flow","Operating cash flow","Cash Flow",ocf,"currency")
-        add("operating_cash_flow_growth","Operating cash flow growth","Cash Flow",yoy(ocf),"percent")
-        add("book_value_per_share","Book value per share","Per-share Metrics",bps,"perShare")
-        add("tangible_book_value_per_share","Tangible book value/share","Per-share Metrics",tbvps,"perShare")
-        add("dividend_per_share","Dividend per share","Per-share Metrics",dps,"perShare")
-        add("dividend_growth","Dividend growth","Per-share Metrics",yoy(dps),"percent")
-        add("share_count","Share count outstanding","Per-share Metrics",sh,"integer")
-        add("share_count_dilution","Share count dilution","Per-share Metrics",yoy(sh),"percent")
+        # Add all metrics
+        add("revenue", rev); add("revenue_yoy", yoy(rev)); add("revenue_qoq", yoy(rev)); add("revenue_cagr", cagr(rev))
+        add("gross_profit", gp); add("gross_profit_growth", yoy(gp)); add("operating_income", op_inc); add("operating_income_growth", yoy(op_inc))
+        add("ebitda", ebitda); add("ebitda_growth", yoy(ebitda)); add("ebit", ebit); add("net_income", net_inc); add("net_income_growth", yoy(net_inc))
+        add("eps_basic", eps); add("eps_diluted", eps); add("eps_growth", eps_g)
+        add("operating_cash_flow", ocf); add("operating_cash_flow_growth", yoy(ocf)); add("free_cash_flow", fcf); add("free_cash_flow_growth", yoy(fcf))
+        add("dividend_per_share", dps); add("dividend_growth", yoy(dps)); add("share_count", sh); add("share_count_dilution", yoy(sh))
 
-        # Margins
-        add("gross_margin","Gross margin","Margins",gross_m,"percent")
-        add("operating_margin","Operating margin","Margins",op_m,"percent")
-        add("ebitda_margin","EBITDA margin","Margins",ebitda_m,"percent")
-        add("ebit_margin","EBIT margin","Margins",ebit_m,"percent")
-        add("net_profit_margin","Net profit margin","Margins",net_m,"percent")
-        add("fcf_margin","Free cash flow margin","Margins",fcf_m,"percent")
-        add("ocf_margin","Operating cash flow margin","Margins",ocf_m,"percent")
-        add("pretax_margin","Pretax margin","Margins",pretax_m,"percent")
+        add("gross_margin", gross_m); add("operating_margin", op_m); add("ebitda_margin", ebitda_m); add("ebit_margin", ebit_m)
+        add("net_profit_margin", net_m); add("free_cash_flow_margin", fcf_m); add("operating_cash_flow_margin", ocf_m); add("pretax_margin", pretax_m)
 
-        # Profitability/returns
-        add("roe","ROE","Profitability / Returns",roe,"percent")
-        add("roa","ROA","Profitability / Returns",roa,"percent")
-        add("roic","ROIC","Profitability / Returns",roic,"percent")
-        add("roce","ROCE","Profitability / Returns",roce,"percent")
-        add("rotic","ROIC after tax","Profitability / Returns",rotic,"percent")
+        add("roe", roe); add("roa", roa); add("roic", roic); add("roce", roce); add("rotic", rotic)
 
-        # Efficiency
-        add("asset_turnover","Asset turnover","Efficiency",asset_turn)
-        add("inventory_turnover","Inventory turnover","Efficiency",inv_turn)
-        add("receivables_turnover","Receivables turnover","Efficiency",rec_turn)
-        add("payables_turnover","Payables turnover","Efficiency",pay_turn)
-        add("working_capital_turnover","Working capital turnover","Efficiency",wc_turn)
-        add("cash_conversion_cycle","Cash conversion cycle","Efficiency",ccc)
-        add("dso","Days sales outstanding","Efficiency",dso)
-        add("dio","Days inventory outstanding","Efficiency",dio)
-        add("dpo","Days payable outstanding","Efficiency",dpo)
+        add("asset_turnover", asset_turn); add("inventory_turnover", inv_turn); add("receivables_turnover", rec_turn); add("payables_turnover", pay_turn)
+        add("working_capital_turnover", wc_turn); add("cash_conversion_cycle", ccc); add("dso", dso); add("dio", dio); add("dpo", dpo)
 
-        # Liquidity
-        add("current_ratio","Current ratio","Liquidity",curr_ratio)
-        add("quick_ratio","Quick ratio","Liquidity",quick_ratio)
-        add("cash_ratio","Cash ratio","Liquidity",cash_ratio)
-        add("working_capital","Working capital","Liquidity",wc,"currency")
-        add("operating_cash_flow_ratio","Operating cash flow ratio","Liquidity",ocf_ratio)
+        add("current_ratio", curr_ratio); add("quick_ratio", quick_ratio); add("cash_ratio", cash_ratio); add("working_capital", wc); add("operating_cash_flow_ratio", ocf_ratio)
 
-        # Debt/solvency
-        add("total_debt","Total debt","Debt / Solvency",total_debt,"currency")
-        add("short_term_debt","Short-term debt","Debt / Solvency",st_debt,"currency")
-        add("long_term_debt","Long-term debt","Debt / Solvency",lt_debt,"currency")
-        add("net_debt","Net debt","Debt / Solvency",net_debt,"currency")
-        add("debt_to_equity","Debt to equity","Debt / Solvency",dte)
-        add("debt_to_assets","Debt to assets","Debt / Solvency",dta)
-        add("net_debt_to_ebitda","Net debt to EBITDA","Debt / Solvency",nde)
-        add("total_debt_to_ebitda","Total debt to EBITDA","Debt / Solvency",tde)
-        add("interest_coverage","Interest coverage","Debt / Solvency",int_cov)
-        add("equity_ratio","Equity ratio","Debt / Solvency",eq_ratio)
+        add("total_debt", total_debt); add("short_term_debt", st_debt); add("long_term_debt", lt_debt); add("net_debt", net_debt)
+        add("debt_to_equity", dte); add("debt_to_assets", dta); add("net_debt_to_ebitda", nde); add("total_debt_to_ebitda", tde)
+        add("interest_coverage", int_cov); add("fixed_charge_coverage", fixed_cov); add("equity_ratio", eq_ratio)
 
-        # Valuation
-        add("market_cap","Market cap","Valuation",mcap,"currency")
-        add("enterprise_value","Enterprise value","Valuation",ev,"currency")
-        add("pe","P/E","Valuation",pe)
-        add("forward_pe","Forward P/E","Valuation",self._const_series(info.get("forwardPE"), idx))
-        add("ps","P/S","Valuation",ps)
-        add("pb","P/B","Valuation",pb)
-        add("pfcf","P/FCF","Valuation",pfcf)
-        add("ev_revenue","EV/Revenue","Valuation",ev_rev)
-        add("ev_sales","EV/Sales","Valuation",ev_rev)
-        add("ev_ebitda","EV/EBITDA","Valuation",ev_ebitda)
-        add("ev_ebit","EV/EBIT","Valuation",ev_ebit)
-        add("peg","PEG","Valuation",peg)
-        add("dividend_yield","Dividend yield","Valuation",div_yield,"percent")
-        add("earnings_yield","Earnings yield","Valuation",earn_yield,"percent")
-        add("fcf_yield","Free cash flow yield","Valuation",fcf_yield,"percent")
-        add("buyback_yield","Buyback yield","Valuation",buyback_yield,"percent")
-        add("shareholder_yield","Shareholder yield","Valuation",shareholder_yield,"percent")
+        add("market_cap", mcap); add("enterprise_value", ev); add("pe", pe); add("forward_pe", self._const_series(info.get("forwardPE"), idx))
+        add("ps", ps); add("pb", pb); add("pfcf", pfcf); add("ev_revenue", ev_rev); add("ev_sales", ev_rev); add("ev_ebitda", ev_ebitda); add("ev_ebit", ev_ebit)
+        add("peg", peg); add("dividend_yield", div_yield); add("earnings_yield", earn_yield); add("fcf_yield", fcf_yield); add("buyback_yield", buyback_yield); add("shareholder_yield", shareholder_yield)
 
-        # Cash flow quality
-        add("cash_conversion","Cash conversion (FCF/NI)","Cash Flow",cash_conversion)
-        add("accrual_ratio","Accrual ratio","Cash Flow",accrual_ratio)
-        add("capex","CapEx","Cash Flow",capex,"currency")
-        add("capex_revenue","CapEx/Revenue","Cash Flow",capex_rev)
-        add("capex_ocf","CapEx/Operating CF","Cash Flow",capex_ocf)
-        add("sbc","Stock-based compensation","Cash Flow",sbc,"currency")
-        add("sbc_revenue","SBC/Revenue","Cash Flow",sbc_rev,"percent")
+        add("cash_conversion", cash_conversion); add("accrual_ratio", accrual_ratio); add("capex", capex); add("capex_revenue", capex_rev); add("capex_ocf", capex_ocf)
+        add("sbc", sbc); add("sbc_revenue", sbc_rev)
 
-        # Risk
-        add("altman_z","Altman Z-Score","Financial Health / Risk",altman)
-        add("piotroski_f","Piotroski F-Score","Financial Health / Risk",piotroski)
-        add("interest_burden","Interest burden ratio","Financial Health / Risk",interest_burden)
-        add("tax_burden","Tax burden ratio","Financial Health / Risk",tax_burden)
-        add("financial_leverage","Financial leverage ratio","Financial Health / Risk",fin_lev)
+        add("altman_z", altman); add("piotroski_f", piotroski); add("beneish_m", beneish); add("interest_burden", interest_burden); add("tax_burden", tax_burden); add("financial_leverage", fin_lev)
 
-        # Per-share
-        add("eps","EPS","Per-share Metrics",eps,"perShare")
-        add("fcf_per_share","FCF per share","Per-share Metrics",fcf_ps,"perShare")
+        add("eps", eps); add("fcf_per_share", fcf_ps); add("book_value_per_share", bps); add("tangible_book_value_per_share", tbvps); add("owner_earnings_per_share", owner_eps)
 
-        # optional sector
-        add("rule40_fcf","Rule of 40 (growth + FCF margin)","Optional Sector Metrics",rule40_fcf,"percent")
-        add("rule40_ebitda","Rule of 40 (growth + EBITDA margin)","Optional Sector Metrics",rule40_ebitda,"percent")
+        add("rule40_fcf", rule40_fcf); add("rule40_ebitda", rule40_ebitda)
         return metrics
 
     def _build_ui(self):
@@ -2403,25 +2549,34 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         self.freq_combo = QComboBox(); self.freq_combo.addItems(["Annual", "Quarterly"])
         self.theme_combo = QComboBox(); self.theme_combo.addItems(["Dark", "Light"])
         self.theme_combo.currentTextChanged.connect(self._apply_theme_choice)
+        self.overlay_checkbox = QCheckBox("Overlay stock price")
+        self.peer_input = QLineEdit(); self.peer_input.setPlaceholderText("Peer tickers comma-separated, e.g. MSFT,GOOGL,NVDA")
+        self.peer_metric_combo = QComboBox(); self.peer_metric_combo.addItems([m for m in self.metric_registry().keys()])
         self.load_btn = QPushButton("Load Financial Dashboard")
         self.load_btn.clicked.connect(self.load_dashboard)
-        for w in [QLabel("Ticker"), self.ticker_edit, QLabel("Frequency"), self.freq_combo, QLabel("Theme"), self.theme_combo, self.load_btn]:
+        for w in [QLabel("Ticker"), self.ticker_edit, QLabel("Frequency"), self.freq_combo, QLabel("Theme"), self.theme_combo,
+                  self.overlay_checkbox, QLabel("Peer metric"), self.peer_metric_combo, QLabel("Peers"), self.peer_input, self.load_btn]:
             top.addWidget(w)
         top.addStretch(1)
         layout.addLayout(top)
 
         self.summary = QLabel("Select ticker and load dashboard")
         self.status = QLabel("")
+        self.health_panel = QTextBrowser(); self.health_panel.setMaximumHeight(130)
+        self.health_panel.setText("Company health snapshot will appear here")
+        self.peer_plot = pg.PlotWidget(); self.peer_plot.setBackground("#0b111c"); self.peer_plot.showGrid(x=True, y=True, alpha=0.15)
+        self.peer_plot.setMaximumHeight(220)
         layout.addWidget(self.summary)
         layout.addWidget(self.status)
+        layout.addWidget(QLabel("Quick health snapshot"))
+        layout.addWidget(self.health_panel)
+        layout.addWidget(QLabel("Peer comparison"))
+        layout.addWidget(self.peer_plot)
 
         self.toolbox = QToolBox()
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.container = QWidget()
-        self.container_layout = QVBoxLayout(self.container)
-        self.container_layout.addWidget(self.toolbox)
-        self.container_layout.addStretch(1)
+        self.scroll = QScrollArea(); self.scroll.setWidgetResizable(True)
+        self.container = QWidget(); self.container_layout = QVBoxLayout(self.container)
+        self.container_layout.addWidget(self.toolbox); self.container_layout.addStretch(1)
         self.scroll.setWidget(self.container)
         layout.addWidget(self.scroll, 1)
 
@@ -2432,7 +2587,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             QLabel { color: #f6a500; font-weight: 600; }
             QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
             QPushButton:hover { background: #233247; }
-            QComboBox, QLineEdit, QToolBox, QScrollArea { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            QComboBox, QLineEdit, QToolBox, QScrollArea, QTextBrowser, QCheckBox { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
             """
         )
 
@@ -2443,7 +2598,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
                 QDialog, QWidget { background: #f4f6fb; color: #111827; font-size: 10.5pt; }
                 QLabel { color: #1f3a8a; font-weight: 600; }
                 QPushButton { background: #ffffff; border: 1px solid #94a3b8; border-radius: 4px; padding: 6px; color: #111827; }
-                QComboBox, QLineEdit, QToolBox, QScrollArea { background: #ffffff; border: 1px solid #cbd5e1; color: #111827; }
+                QComboBox, QLineEdit, QToolBox, QScrollArea, QTextBrowser, QCheckBox { background: #ffffff; border: 1px solid #cbd5e1; color: #111827; }
                 """
             )
         else:
@@ -2455,42 +2610,99 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             self.toolbox.removeItem(0)
             w.deleteLater()
 
+    def _build_health_snapshot(self, metrics_map):
+        def latest(metric_id):
+            s = metrics_map.get(metric_id, pd.Series(dtype=float))
+            if isinstance(s, pd.Series) and len(s.dropna()) > 0:
+                return float(s.dropna().iloc[-1])
+            return None
+        lines = [
+            f"Revenue CAGR (5y): {latest('revenue_cagr') if latest('revenue_cagr') is not None else 'Insufficient data'}",
+            f"EPS CAGR (5y): {latest('eps_growth') if latest('eps_growth') is not None else 'Insufficient data'}",
+            f"FCF CAGR (5y): {latest('free_cash_flow_growth') if latest('free_cash_flow_growth') is not None else 'Insufficient data'}",
+            f"ROIC: {latest('roic') if latest('roic') is not None else 'Insufficient data'}",
+            f"Net Margin: {latest('net_profit_margin') if latest('net_profit_margin') is not None else 'Insufficient data'}",
+            f"Debt / EBITDA: {latest('total_debt_to_ebitda') if latest('total_debt_to_ebitda') is not None else 'Insufficient data'}",
+            f"Altman Z: {latest('altman_z') if latest('altman_z') is not None else 'Insufficient data'}",
+            f"Piotroski F: {latest('piotroski_f') if latest('piotroski_f') is not None else 'Insufficient data'}",
+        ]
+        self.health_panel.setText("\n".join(map(str, lines)))
+
+    def _plot_peer_comparison(self, ticker, freq):
+        self.peer_plot.clear()
+        metric_id = self.peer_metric_combo.currentText().strip()
+        peer_text = self.peer_input.text().strip().upper()
+        peers = [p.strip() for p in peer_text.split(',') if p.strip()]
+        symbols = [ticker] + peers
+        colors = ["#4ac6ff", "#f6a500", "#00d1b2", "#ff4d5a", "#c48bff", "#9f7fff", "#38bdf8"]
+        plotted = 0
+        for i, sym in enumerate(symbols):
+            try:
+                fin, bal, cf, info = self._get_frames(sym, freq)
+                entries = self._build_metric_entries(fin, bal, cf, info, freq)
+                row = next((e for e in entries if e["id"] == metric_id), None)
+                if row is None or row["series"].dropna().empty:
+                    continue
+                s = row["series"].dropna()
+                x = np.arange(len(s))
+                self.peer_plot.plot(x, s.values.astype(float), pen=pg.mkPen(colors[i % len(colors)], width=1.8), symbol='o', symbolSize=4)
+                plotted += 1
+            except Exception:
+                continue
+        if plotted == 0:
+            self.peer_plot.setTitle("Peer comparison: Insufficient data")
+        else:
+            self.peer_plot.setTitle(f"Peer comparison | {metric_id}")
+
     def load_dashboard(self):
         ticker = self.ticker_edit.text().strip().upper()
         freq = self.freq_combo.currentText()
         if not ticker:
             self.status.setText("Error: ticker is required")
             return
+
         self.status.setText("Loading financial metrics...")
         self.load_btn.setEnabled(False)
         QApplication.processEvents()
         try:
             fin, bal, cf, info = self._get_frames(ticker, freq)
-            metrics = self._build_metric_entries(fin, bal, cf, info)
+            metrics = self._build_metric_entries(fin, bal, cf, info, freq)
             if not metrics:
                 self.status.setText("Empty state: no financial metrics available")
                 self._clear_toolbox()
                 self.load_btn.setEnabled(True)
                 return
+
             grouped = {}
+            metrics_map = {}
             for m in metrics:
                 grouped.setdefault(m["category"], []).append(m)
-            order = [
-                "Growth", "Margins", "Profitability / Returns", "Cash Flow", "Liquidity",
-                "Debt / Solvency", "Valuation", "Efficiency", "Financial Health / Risk",
-                "Per-share Metrics", "Optional Sector Metrics",
-            ]
+                metrics_map[m["id"]] = m["series"]
+
             self._clear_toolbox()
-            for cat in order:
+            price_series = self.fetch_market_data(ticker, "10y" if freq == "Annual" else "2y", "1mo" if freq == "Annual" else "1d", force_refresh=False)
+            overlay = price_series["Close"] if isinstance(price_series, pd.DataFrame) and "Close" in price_series.columns else pd.Series(dtype=float)
+            for cat in self.CATEGORY_ORDER:
                 items = grouped.get(cat, [])
                 section = QWidget(); lay = QVBoxLayout(section)
                 for m in items:
-                    card = MetricChartCard(m["title"], m["value_type"], m["series"], m.get("description", ""))
+                    overlay_series = overlay if self.overlay_checkbox.isChecked() and m["id"] in {"revenue", "eps", "free_cash_flow", "net_income", "operating_income"} else None
+                    card = MetricChartCard(
+                        m["title"], m["value_type"], m["series"],
+                        description=m.get("description", ""),
+                        formula=m.get("formula", ""),
+                        chart_type=m.get("chart_type", "line"),
+                        overlay_series=overlay_series,
+                    )
                     lay.addWidget(card)
                 lay.addStretch(1)
                 self.toolbox.addItem(section, f"{cat} ({len(items)})")
+
+            self._build_health_snapshot(metrics_map)
+            self._plot_peer_comparison(ticker, freq)
+
             self.summary.setText(
-                f"{ticker} | {info.get('longName', ticker)} | Sector: {info.get('sector', 'n/a')} | Freq: {freq}"
+                f"{ticker} | {info.get('longName', ticker)} | Sector: {info.get('sector', 'n/a')} | Industry: {info.get('industry', 'n/a')} | Last updated: {datetime.utcnow().strftime('%Y-%m-%d')} | Freq: {freq}"
             )
             self.status.setText("Loaded")
         except Exception as exc:
