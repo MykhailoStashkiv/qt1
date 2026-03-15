@@ -11,7 +11,7 @@ import pandas as pd
 os.environ.setdefault("PYQTGRAPH_QT_LIB", "PyQt5")
 import pyqtgraph as pg
 import yfinance
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QObject, QThread, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QColor, QPainter, QPicture
 from PyQt5.QtWidgets import (
     QApplication,
@@ -1024,6 +1024,206 @@ class BacktestWindow(QDialog, MarketDataMixin):
 
 
 
+class ScreenerScanWorker(QObject, MarketDataMixin):
+    finished = pyqtSignal(dict, str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, parent_window, cache, ticker, period, interval, use_optimized):
+        super().__init__()
+        self.parent_window = parent_window
+        self.cache = cache
+        self.ticker = ticker
+        self.period = period
+        self.interval = interval
+        self.use_optimized = use_optimized
+
+    @pyqtSlot()
+    def run(self):
+        try:
+            df = self.fetch_market_data(self.ticker, self.period, self.interval, force_refresh=False)
+            if df.empty:
+                self.failed.emit(f"{self.ticker}: no data")
+                return
+
+            optimized = None
+            opt_params = None
+            if self.use_optimized:
+                optimized = self.parent_window.get_optimized_record(self.ticker, self.period, self.interval)
+                opt_params = optimized.get("params") if optimized else None
+
+            main_signal, _ = self.compute_signal(df, params=opt_params)
+            votes = self.indicator_votes(df, params=opt_params)
+            line_sig = votes.get("LINE", "NEUTRAL")
+            merged_params = self.merge_indicator_params(opt_params)
+            rsi_period = int(merged_params.get("rsi_period", 14))
+            rsi = self.compute_rsi(df, period=rsi_period).iloc[-1] if len(df) > 20 else np.nan
+            macd, macd_sig, _ = self.compute_macd(df, merged_params["macd_fast"], merged_params["macd_slow"], merged_params["macd_signal"])
+            trend_span = int(merged_params.get("ema_slow", 50))
+            trend = "Up" if df["Close"].iloc[-1] > df["Close"].ewm(span=trend_span).mean().iloc[-1] else "Down"
+
+            bt_metrics = (optimized or {}).get("metrics", {})
+            try:
+                info = yfinance.Ticker(self.ticker).info
+            except Exception:
+                info = {}
+
+            row = {
+                "Ticker": self.ticker,
+                "Price": float(df["Close"].iloc[-1]),
+                "Signal": main_signal,
+                "EMA20": votes.get("EMA20", "n/a"),
+                "EMA50": votes.get("EMA50", "n/a"),
+                "SMA20": votes.get("SMA20", "n/a"),
+                "SMA50": votes.get("SMA50", "n/a"),
+                "RSI_SIG": votes.get("RSI", "n/a"),
+                "MACD_SIG": votes.get("MACD", "n/a"),
+                "STOCH_SIG": votes.get("STOCH", "n/a"),
+                "ATR_SIG": votes.get("ATR", "n/a"),
+                "ADX_SIG": votes.get("ADX", "n/a"),
+                "LINE_SIG": votes.get("LINE", "n/a"),
+                "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
+                "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
+                "Trend": trend,
+                "BT_Return%": bt_metrics.get("Return%", np.nan),
+                "BT_Sharpe": bt_metrics.get("Sharpe", np.nan),
+                "BT_WinRate%": bt_metrics.get("WinRate%", np.nan),
+                "BT_Risk%": bt_metrics.get("Risk%", np.nan),
+                "BT_Trades": bt_metrics.get("Trades", 0),
+                "LineSignal": line_sig,
+                "MarketCap": info.get("marketCap", "n/a"),
+                "EnterpriseValue": info.get("enterpriseValue", "n/a"),
+                "PE": info.get("trailingPE", "n/a"),
+                "ForwardPE": info.get("forwardPE", "n/a"),
+                "PB": info.get("priceToBook", "n/a"),
+                "PS": info.get("priceToSalesTrailing12Months", "n/a"),
+                "ROE": info.get("returnOnEquity", "n/a"),
+                "ROA": info.get("returnOnAssets", "n/a"),
+                "Debt/Equity": info.get("debtToEquity", "n/a"),
+                "CurrentRatio": info.get("currentRatio", "n/a"),
+                "QuickRatio": info.get("quickRatio", "n/a"),
+                "TargetMean": info.get("targetMeanPrice", "n/a"),
+                "Recommendation": f"{info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')})",
+            }
+            self.finished.emit(row, f"{self.ticker}: {main_signal}")
+        except Exception as exc:
+            self.failed.emit(f"{self.ticker}: worker error: {exc}")
+
+
+class MetricsTrendsWindow(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.setWindowTitle("Company Metrics & Competitors")
+        self.resize(1380, 860)
+        self._build_ui()
+        self._theme()
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.ticker_edit = QLineEdit(self.parent_window.current_ticker)
+        self.metric_combo = QComboBox(); self.metric_combo.addItems(["Revenue", "Net Income", "EBITDA", "Free Cash Flow", "Total Assets"])
+        self.load_company_btn = QPushButton("Load company metric trends")
+        self.load_company_btn.clicked.connect(self.load_company_trends)
+        self.load_comp_btn = QPushButton("Load competitor trends")
+        self.load_comp_btn.clicked.connect(self.load_competitor_trends)
+        for w in [QLabel("Ticker"), self.ticker_edit, QLabel("Metric"), self.metric_combo, self.load_company_btn, self.load_comp_btn]:
+            top.addWidget(w)
+        top.addStretch(1)
+        layout.addLayout(top)
+
+        self.company_plot = pg.GraphicsLayoutWidget(); self.company_plot.setBackground("#0b111c")
+        self.comp_plot = pg.GraphicsLayoutWidget(); self.comp_plot.setBackground("#0b111c")
+        layout.addWidget(QLabel("Company metric trend"))
+        layout.addWidget(self.company_plot, 5)
+        layout.addWidget(QLabel("Competitor comparison trend"))
+        layout.addWidget(self.comp_plot, 5)
+
+    def _theme(self):
+        self.setStyleSheet(
+            """
+            QDialog, QWidget { background: #0b0f14; color: #d7deea; font-size: 10.5pt; }
+            QLabel { color: #f6a500; font-weight: 600; }
+            QPushButton { background: #1b2635; border: 1px solid #2f4057; border-radius: 4px; padding: 6px; color: #f0f4fb; }
+            QPushButton:hover { background: #233247; }
+            QComboBox, QLineEdit { background: #111823; border: 1px solid #263445; border-radius: 4px; color: #d7deea; }
+            """
+        )
+
+    @staticmethod
+    def _metric_candidates(metric_name):
+        mapping = {
+            "Revenue": ["Total Revenue"],
+            "Net Income": ["Net Income", "Net Income Common Stockholders"],
+            "EBITDA": ["EBITDA"],
+            "Free Cash Flow": ["Free Cash Flow"],
+            "Total Assets": ["Total Assets"],
+        }
+        return mapping.get(metric_name, [metric_name])
+
+    def _extract_series(self, ticker, metric_name):
+        try:
+            tk = yfinance.Ticker(ticker)
+            frames = [tk.financials, tk.cashflow, tk.balance_sheet]
+        except Exception:
+            return pd.Series(dtype=float)
+        wanted = self._metric_candidates(metric_name)
+        for fr in frames:
+            if fr is None or fr.empty:
+                continue
+            for key in wanted:
+                if key in fr.index:
+                    s = fr.loc[key]
+                    s.index = [str(x)[:10] for x in s.index]
+                    return pd.to_numeric(s, errors="coerce").dropna().sort_index()
+        return pd.Series(dtype=float)
+
+    def load_company_trends(self):
+        ticker = self.ticker_edit.text().strip().upper()
+        metric = self.metric_combo.currentText()
+        s = self._extract_series(ticker, metric)
+        self.company_plot.clear()
+        ax = self.company_plot.addPlot(row=0, col=0); ax.showGrid(x=True, y=True, alpha=0.2)
+        if s.empty:
+            ax.setTitle(f"No data: {ticker} {metric}")
+            return
+        x = np.arange(len(s))
+        ax.plot(x, s.values.astype(float), pen=pg.mkPen("#4ac6ff", width=2))
+        ax.setTitle(f"{ticker} | {metric}")
+
+    def load_competitor_trends(self):
+        ticker = self.ticker_edit.text().strip().upper()
+        metric = self.metric_combo.currentText()
+        self.comp_plot.clear()
+        ax = self.comp_plot.addPlot(row=0, col=0); ax.showGrid(x=True, y=True, alpha=0.2)
+
+        base_info = self.parent_window.fetch_ticker_info(ticker)
+        sector = base_info.get("sector")
+        peer_pool = [x for x in DEFAULT_UNIVERSE if x != ticker][:80]
+        peers = []
+        for sym in peer_pool:
+            info = self.parent_window.fetch_ticker_info(sym)
+            if sector and info.get("sector") == sector:
+                peers.append(sym)
+            if len(peers) >= 5:
+                break
+        if not peers:
+            peers = peer_pool[:5]
+
+        colors = ["#4ac6ff", "#f6a500", "#00d1b2", "#ff4d5a", "#c48bff", "#9f7fff"]
+        plotted = 0
+        for i, sym in enumerate([ticker] + peers):
+            s = self._extract_series(sym, metric)
+            if s.empty:
+                continue
+            x = np.arange(len(s))
+            ax.plot(x, s.values.astype(float), pen=pg.mkPen(colors[i % len(colors)], width=1.6), name=sym)
+            plotted += 1
+        ax.setTitle(f"Competitor trends | {metric} | sector={sector or 'n/a'}")
+        if plotted == 0:
+            ax.setTitle("No competitor metric data")
+
+
 class ScreenerWindow(QDialog, MarketDataMixin):
     def __init__(self, parent):
         super().__init__(parent)
@@ -1041,6 +1241,9 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.rows = []
         self.scan_timer = QTimer(self)
         self.scan_timer.timeout.connect(self.scan_next)
+        self.scan_busy = False
+        self.worker_thread = None
+        self.worker = None
 
         ensure_openai_key_file()
         self._build_ui()
@@ -1163,11 +1366,17 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.scan_timer.stop()
         self.scan_active = False
         self.scan_paused = False
+        self.scan_busy = False
         self.scan_index = 0
+        if self.worker_thread is not None:
+            self.worker_thread.quit()
+            self.worker_thread.wait(100)
+            self.worker_thread = None
+            self.worker = None
         self.log.append("Scan stopped")
 
     def scan_next(self):
-        if not self.scan_active or self.scan_paused:
+        if not self.scan_active or self.scan_paused or self.scan_busy:
             return
         if self.scan_index >= len(self.universe):
             self.log.append("Scan complete")
@@ -1176,72 +1385,39 @@ class ScreenerWindow(QDialog, MarketDataMixin):
 
         ticker = self.universe[self.scan_index]
         self.scan_index += 1
-
         period = self.period_combo.currentText()
         interval = self.interval_combo.currentText()
-        df = self.fetch_market_data(ticker, period, interval, force_refresh=False)
-        if df.empty:
-            self.log.append(f"{ticker}: no data")
-            return
+        use_optimized = self.param_mode_combo.currentText() == "Optimized params"
 
-        optimized = None
-        opt_params = None
-        if self.param_mode_combo.currentText() == "Optimized params":
-            optimized = self.parent_window.get_optimized_record(ticker, period, interval)
-            opt_params = optimized.get("params") if optimized else None
+        self.scan_busy = True
+        self.worker_thread = QThread(self)
+        self.worker = ScreenerScanWorker(self.parent_window, self.cache, ticker, period, interval, use_optimized)
+        self.worker.moveToThread(self.worker_thread)
+        self.worker_thread.started.connect(self.worker.run)
+        self.worker.finished.connect(self.on_worker_finished)
+        self.worker.failed.connect(self.on_worker_failed)
+        self.worker.finished.connect(lambda *_: self.worker_thread.quit())
+        self.worker.failed.connect(lambda *_: self.worker_thread.quit())
+        self.worker_thread.finished.connect(self.on_worker_thread_finished)
+        self.worker_thread.start()
 
-        main_signal, _ = self.compute_signal(df, params=opt_params)
-        votes = self.indicator_votes(df, params=opt_params)
-        line_sig = votes.get("LINE", "NEUTRAL")
-        merged_params = self.merge_indicator_params(opt_params)
-        rsi_period = int(merged_params.get("rsi_period", 14))
-        rsi = self.compute_rsi(df, period=rsi_period).iloc[-1] if len(df) > 20 else np.nan
-        macd, macd_sig, _ = self.compute_macd(df, merged_params["macd_fast"], merged_params["macd_slow"], merged_params["macd_signal"])
-        trend_span = int(merged_params.get("ema_slow", 50))
-        trend = "Up" if df["Close"].iloc[-1] > df["Close"].ewm(span=trend_span).mean().iloc[-1] else "Down"
-
-        bt_metrics = (optimized or {}).get("metrics", {})
-        info = self.parent_window.fetch_ticker_info(ticker)
-        row = {
-            "Ticker": ticker,
-            "Price": float(df["Close"].iloc[-1]),
-            "Signal": main_signal,
-            "EMA20": votes.get("EMA20", "n/a"),
-            "EMA50": votes.get("EMA50", "n/a"),
-            "SMA20": votes.get("SMA20", "n/a"),
-            "SMA50": votes.get("SMA50", "n/a"),
-            "RSI_SIG": votes.get("RSI", "n/a"),
-            "MACD_SIG": votes.get("MACD", "n/a"),
-            "STOCH_SIG": votes.get("STOCH", "n/a"),
-            "ATR_SIG": votes.get("ATR", "n/a"),
-            "ADX_SIG": votes.get("ADX", "n/a"),
-            "LINE_SIG": votes.get("LINE", "n/a"),
-            "RSI": float(rsi) if not np.isnan(rsi) else np.nan,
-            "MACDΔ": float(macd.iloc[-1] - macd_sig.iloc[-1]),
-            "Trend": trend,
-            "BT_Return%": bt_metrics.get("Return%", np.nan),
-            "BT_Sharpe": bt_metrics.get("Sharpe", np.nan),
-            "BT_WinRate%": bt_metrics.get("WinRate%", np.nan),
-            "BT_Risk%": bt_metrics.get("Risk%", np.nan),
-            "BT_Trades": bt_metrics.get("Trades", 0),
-            "LineSignal": line_sig,
-            "MarketCap": info.get("marketCap", "n/a"),
-            "EnterpriseValue": info.get("enterpriseValue", "n/a"),
-            "PE": info.get("trailingPE", "n/a"),
-            "ForwardPE": info.get("forwardPE", "n/a"),
-            "PB": info.get("priceToBook", "n/a"),
-            "PS": info.get("priceToSalesTrailing12Months", "n/a"),
-            "ROE": info.get("returnOnEquity", "n/a"),
-            "ROA": info.get("returnOnAssets", "n/a"),
-            "Debt/Equity": info.get("debtToEquity", "n/a"),
-            "CurrentRatio": info.get("currentRatio", "n/a"),
-            "QuickRatio": info.get("quickRatio", "n/a"),
-            "TargetMean": info.get("targetMeanPrice", "n/a"),
-            "Recommendation": f"{info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')})",
-        }
+    def on_worker_finished(self, row, message):
         self.rows.append(row)
         self.apply_filters()
-        self.log.append(f"{ticker}: {main_signal}")
+        self.log.append(message)
+        self.scan_busy = False
+
+    def on_worker_failed(self, message):
+        self.log.append(message)
+        self.scan_busy = False
+
+    def on_worker_thread_finished(self):
+        if self.worker is not None:
+            self.worker.deleteLater()
+            self.worker = None
+        if self.worker_thread is not None:
+            self.worker_thread.deleteLater()
+            self.worker_thread = None
 
     def _passes_filter(self, data):
         ticker_q = self.filter_ticker.text().strip().upper()
@@ -1404,6 +1580,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             rl.addWidget(cb)
 
         self.profile_main = QTextBrowser(); self.profile_main.setMaximumHeight(220)
+        self.order_book_main = QTextBrowser(); self.order_book_main.setMaximumHeight(120)
         self.chat_history_main = QTextBrowser(); self.chat_history_main.setMaximumHeight(170)
         self.chat_input_main = QLineEdit(); self.chat_input_main.setPlaceholderText("Ask AI about this company...")
         self.chat_send_main = QPushButton("Ask AI")
@@ -1411,6 +1588,8 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         rl.addWidget(QLabel("Company profile"))
         rl.addWidget(self.profile_main)
+        rl.addWidget(QLabel("Order book"))
+        rl.addWidget(self.order_book_main)
         rl.addWidget(QLabel("AI chat"))
         rl.addWidget(self.chat_history_main)
         rl.addWidget(self.chat_input_main)
@@ -1422,6 +1601,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             ("Stop realtime", self.realtime_timer.stop),
             ("Open dynamic screener", self.open_screener),
             ("Open backtest lab", self.open_backtest),
+            ("Open metrics & competitors", self.open_metrics_trends),
             ("Open financial statements", self.open_financial_statements),
         ]
         for title, callback in buttons:
@@ -1438,6 +1618,8 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         backtest_action.triggered.connect(self.open_backtest)
         screener_action = tools_menu.addAction("Dynamic Screener")
         screener_action.triggered.connect(self.open_screener)
+        metrics_action = tools_menu.addAction("Metrics & Competitors")
+        metrics_action.triggered.connect(self.open_metrics_trends)
         statements_action = tools_menu.addAction("Financial Statements")
         statements_action.triggered.connect(self.open_financial_statements)
 
@@ -1481,6 +1663,17 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         ]
         self.profile_main.setText("\n".join(map(str, txt)))
 
+    def update_order_book_main(self):
+        info = self.fetch_ticker_info(self.current_ticker)
+        lines = [
+            f"Bid: {info.get('bid', 'n/a')} x {info.get('bidSize', 'n/a')}",
+            f"Ask: {info.get('ask', 'n/a')} x {info.get('askSize', 'n/a')}",
+            f"Last: {info.get('regularMarketPrice', 'n/a')} | PrevClose: {info.get('regularMarketPreviousClose', 'n/a')}",
+            f"Day range: {info.get('dayLow', 'n/a')} - {info.get('dayHigh', 'n/a')}",
+            f"Volume: {info.get('regularMarketVolume', 'n/a')}",
+        ]
+        self.order_book_main.setText("\n".join(map(str, lines)))
+
     def refresh_data(self, force_refresh=False):
         self.current_ticker = self.ticker_edit.text().strip().upper() or "SPY"
         self.current_period = self.period_combo.currentText()
@@ -1494,6 +1687,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         self.current_df = df
         self.render_chart(df)
         self.update_main_profile()
+        self.update_order_book_main()
 
         signal, details = self.compute_signal(df)
         price = df["Close"].iloc[-1]
@@ -1732,6 +1926,11 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
     def open_backtest(self):
         wnd = BacktestWindow(self)
+        wnd.show()
+        self.child_windows.append(wnd)
+
+    def open_metrics_trends(self):
+        wnd = MetricsTrendsWindow(self)
         wnd.show()
         self.child_windows.append(wnd)
 
