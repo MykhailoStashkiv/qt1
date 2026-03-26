@@ -1855,6 +1855,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         super().__init__()
         self.setWindowTitle("Bloomberg-style Market Terminal")
         self.resize(1700, 960)
+        self.setWindowState(self.windowState() | Qt.WindowMaximized)
         self.config = Config()
 
         self.cache = {}
@@ -2008,7 +2009,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
     def open_ai_chat_window(self):
         if self.main_ai_window is None:
             self.main_ai_window = AIChatDialog(self, self.ask_ai_main)
-        self.main_ai_window.show()
+        self.main_ai_window.showMaximized()
         self.main_ai_window.raise_()
         self.main_ai_window.activateWindow()
 
@@ -2412,33 +2413,34 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
     def open_financial_statements(self):
         ticker = self.ticker_edit.text().strip().upper() or self.current_ticker
         wnd = FinancialStatementsWindow(self, ticker)
+        wnd.setWindowState(wnd.windowState() | Qt.WindowMaximized)
         wnd.exec_()
 
     def open_stock_window(self, ticker):
         wnd = StockDetailsWindow(self, ticker, self.current_period, self.current_interval)
-        wnd.show()
+        wnd.showMaximized()
         self.child_windows.append(wnd)
 
     def open_backtest(self):
         wnd = BacktestWindow(self)
-        wnd.show()
+        wnd.showMaximized()
         self.child_windows.append(wnd)
 
     def open_metrics_trends(self):
         wnd = MetricsTrendsWindow(self)
-        wnd.show()
+        wnd.showMaximized()
         self.child_windows.append(wnd)
 
     def open_financial_dashboard(self):
         wnd = FinancialMetricsDashboardWindow(self)
-        wnd.show()
+        wnd.showMaximized()
         self.child_windows.append(wnd)
 
     def open_screener(self, strategy_name=None):
         wnd = ScreenerWindow(self)
         if strategy_name:
             wnd.set_strategy(strategy_name)
-        wnd.show()
+        wnd.showMaximized()
         self.child_windows.append(wnd)
 
 
@@ -3031,7 +3033,7 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
         self.load_btn = QPushButton("Load Financial Dashboard")
         self.load_btn.clicked.connect(self.load_dashboard)
         self.open_statements_btn = QPushButton("Open statements")
-        self.open_statements_btn.clicked.connect(lambda: FinancialStatementsWindow(self, self.ticker_edit.text().strip().upper() or self.parent_window.current_ticker).exec_())
+        self.open_statements_btn.clicked.connect(self.open_statements_window)
         for w in [QLabel("Ticker"), self.ticker_edit, QLabel("Frequency"), self.freq_combo, QLabel("Theme"), self.theme_combo,
                   self.overlay_checkbox, QLabel("Peer metric"), self.peer_metric_combo, QLabel("Peers"), self.peer_input, self.load_btn, self.open_statements_btn]:
             top.addWidget(w)
@@ -3436,6 +3438,11 @@ class FinancialMetricsDashboardWindow(QDialog, MarketDataMixin):
             self.status.setText(f"Error: {exc}")
         finally:
             self.load_btn.setEnabled(True)
+
+    def open_statements_window(self):
+        wnd = FinancialStatementsWindow(self, self.ticker_edit.text().strip().upper() or self.parent_window.current_ticker)
+        wnd.setWindowState(wnd.windowState() | Qt.WindowMaximized)
+        wnd.exec_()
 
 
 
