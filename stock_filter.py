@@ -1387,6 +1387,13 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.scan_busy = False
         self.worker_thread = None
         self.worker = None
+        self.strategy_aliases = {
+            "Будь-яка (без фільтра)": "all",
+            "Компанії з великими дивідендами": "high_dividend",
+            "Компанії з агресивним ростом": "aggressive_growth",
+            "Стабільні компанії на роки": "long_term_stable",
+            "Недооцінені компанії з потенціалом": "undervalued_potential",
+        }
 
         ensure_openai_key_file()
         self._build_ui()
@@ -1400,6 +1407,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.period_combo = QComboBox(); self.period_combo.addItems(["7d", "1mo", "3mo", "6mo", "1y", "2y"]); self.period_combo.setCurrentText("1y")
         self.interval_combo = QComboBox(); self.interval_combo.addItems(["1m", "5m", "15m", "30m", "1h", "1d", "1wk"]); self.interval_combo.setCurrentText("1d")
         self.param_mode_combo = QComboBox(); self.param_mode_combo.addItems(["Standard params", "Optimized params"])
+        self.strategy_combo = QComboBox(); self.strategy_combo.addItems(list(self.strategy_aliases.keys()))
 
         self.start_btn = QPushButton("Start"); self.start_btn.clicked.connect(self.start_scan)
         self.pause_btn = QPushButton("Pause"); self.pause_btn.clicked.connect(self.pause_scan)
@@ -1407,10 +1415,13 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.download_btn = QPushButton("Download scan file"); self.download_btn.clicked.connect(self.download_scan)
 
         for w in [QLabel("Universe"), self.db_combo, QLabel("Period"), self.period_combo, QLabel("Interval"), self.interval_combo,
-                  QLabel("Params"), self.param_mode_combo, self.start_btn, self.pause_btn, self.stop_btn, self.download_btn]:
+                  QLabel("Params"), self.param_mode_combo, QLabel("Стратегія"), self.strategy_combo,
+                  self.start_btn, self.pause_btn, self.stop_btn, self.download_btn]:
             ctl.addWidget(w)
         ctl.addStretch(1)
         layout.addLayout(ctl)
+        self.goal_label = QLabel("Ціль: $10,000 → $1,000,000 (x100). Використовуйте стратегії + risk management.")
+        layout.addWidget(self.goal_label)
 
         self.display_columns = [
             "Ticker", "Price", "Signal", "EMA20", "EMA50", "SMA20", "SMA50", "RSI_SIG", "MACD_SIG", "STOCH_SIG", "ATR_SIG", "ADX_SIG", "LINE_SIG",
@@ -1485,6 +1496,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         )
 
     def start_scan(self):
+        strategy_name = self.strategy_combo.currentText()
         if not self.scan_active:
             self.universe = self.parent_window.load_universe(self.db_combo.currentText())
             self.scan_index = 0
@@ -1493,7 +1505,7 @@ class ScreenerWindow(QDialog, MarketDataMixin):
             self.scan_active = True
             self.scan_paused = False
             print(f"[Screener] start universe={self.db_combo.currentText()} size={len(self.universe)}")
-            self.log.append(f"Scan started for {len(self.universe)} symbols")
+            self.log.append(f"Scan started for {len(self.universe)} symbols | strategy: {strategy_name}")
         elif self.scan_paused:
             self.scan_paused = False
             print("[Screener] resumed")
@@ -1615,12 +1627,86 @@ class ScreenerWindow(QDialog, MarketDataMixin):
                 "TargetMean": info.get("targetMeanPrice", "n/a"),
                 "Recommendation": f"{info.get('recommendationKey', 'n/a')} ({info.get('numberOfAnalystOpinions', 'n/a')})",
             }
-            self.on_worker_finished(row, f"{worker.ticker}: {main_signal}")
+            if self._passes_strategy(row, info):
+                self.on_worker_finished(row, f"{worker.ticker}: {main_signal}")
+            else:
+                self.log.append(f"{worker.ticker}: skipped by strategy filter")
         except Exception as exc:
             tb = traceback.format_exc(limit=20)
             self.on_worker_failed(f"{ticker}: sync worker error: {exc}\n{tb}")
         finally:
             self.scan_busy = False
+
+    @staticmethod
+    def _safe_float(value):
+        try:
+            if value in (None, "n/a"):
+                return np.nan
+            return float(value)
+        except Exception:
+            return np.nan
+
+    def _passes_strategy(self, row, info):
+        strategy_key = self.strategy_aliases.get(self.strategy_combo.currentText(), "all")
+        if strategy_key == "all":
+            return True
+
+        trend_up = row.get("Trend") == "Up"
+        main_signal = row.get("Signal") == "BUY"
+        macd_buy = row.get("MACD_SIG") == "BUY"
+        rsi = self._safe_float(row.get("RSI"))
+        pe = self._safe_float(info.get("trailingPE"))
+        forward_pe = self._safe_float(info.get("forwardPE"))
+        pb = self._safe_float(info.get("priceToBook"))
+        roe = self._safe_float(info.get("returnOnEquity"))
+        roa = self._safe_float(info.get("returnOnAssets"))
+        debt_to_equity = self._safe_float(info.get("debtToEquity"))
+        current_ratio = self._safe_float(info.get("currentRatio"))
+        quick_ratio = self._safe_float(info.get("quickRatio"))
+        dividend_yield = self._safe_float(info.get("dividendYield"))
+        revenue_growth = self._safe_float(info.get("revenueGrowth"))
+        earnings_growth = self._safe_float(info.get("earningsGrowth"))
+        target_mean = self._safe_float(info.get("targetMeanPrice"))
+        price = self._safe_float(row.get("Price"))
+        upside = ((target_mean - price) / price) if price and not np.isnan(target_mean) else np.nan
+
+        if strategy_key == "high_dividend":
+            return (
+                dividend_yield >= 0.03 and
+                (np.isnan(pe) or pe <= 35) and
+                (np.isnan(debt_to_equity) or debt_to_equity <= 200) and
+                trend_up and macd_buy
+            )
+
+        if strategy_key == "aggressive_growth":
+            return (
+                (revenue_growth >= 0.2 or earnings_growth >= 0.2) and
+                main_signal and trend_up and macd_buy and
+                (np.isnan(rsi) or 45 <= rsi <= 75)
+            )
+
+        if strategy_key == "long_term_stable":
+            return (
+                (np.isnan(roe) or roe >= 0.12) and
+                (np.isnan(roa) or roa >= 0.05) and
+                (np.isnan(current_ratio) or current_ratio >= 1.1) and
+                (np.isnan(quick_ratio) or quick_ratio >= 0.8) and
+                (np.isnan(debt_to_equity) or debt_to_equity <= 150) and
+                trend_up and row.get("Signal") in {"BUY", "NEUTRAL"}
+            )
+
+        if strategy_key == "undervalued_potential":
+            return (
+                (np.isnan(pe) or pe <= 20) and
+                (np.isnan(forward_pe) or forward_pe <= 18) and
+                (np.isnan(pb) or pb <= 3.0) and
+                (np.isnan(upside) or upside >= 0.15) and
+                row.get("Signal") in {"BUY", "NEUTRAL"} and
+                row.get("MACD_SIG") in {"BUY", "NEUTRAL"} and
+                (np.isnan(rsi) or rsi <= 60)
+            )
+
+        return True
 
     def on_worker_finished(self, row, message):
         self.rows.append(row)
@@ -1716,6 +1802,11 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.filter_line.setCurrentText("All")
         self.filter_rec.setCurrentText("All")
         self.apply_filters()
+
+    def set_strategy(self, strategy_name):
+        idx = self.strategy_combo.findText(strategy_name)
+        if idx >= 0:
+            self.strategy_combo.setCurrentIndex(idx)
 
     def open_from_item(self, item):
         ticker_item = self.table.item(item.row(), 0)
@@ -1888,6 +1979,16 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         dashboard_action.triggered.connect(self.open_financial_dashboard)
         statements_action = tools_menu.addAction("Financial Statements")
         statements_action.triggered.connect(self.open_financial_statements)
+        strategy_menu = self.menuBar().addMenu("Стратегії")
+        strategy_actions = [
+            ("Компанії з великими дивідендами", "Компанії з великими дивідендами"),
+            ("Компанії з агресивним ростом", "Компанії з агресивним ростом"),
+            ("Стабільні компанії на роки", "Стабільні компанії на роки"),
+            ("Недооцінені компанії з потенціалом", "Недооцінені компанії з потенціалом"),
+        ]
+        for title, strategy_name in strategy_actions:
+            action = strategy_menu.addAction(title)
+            action.triggered.connect(lambda _, s=strategy_name: self.open_screener(s))
 
     def _theme(self):
         self.setStyleSheet(
@@ -2333,8 +2434,10 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         wnd.show()
         self.child_windows.append(wnd)
 
-    def open_screener(self):
+    def open_screener(self, strategy_name=None):
         wnd = ScreenerWindow(self)
+        if strategy_name:
+            wnd.set_strategy(strategy_name)
         wnd.show()
         self.child_windows.append(wnd)
 
@@ -3405,12 +3508,12 @@ class StartupHubWindow(QMainWindow):
 
     def open_terminal(self):
         wnd = BloombergTerminalWindow()
-        wnd.show()
+        wnd.showMaximized()
         self.child_windows.append(wnd)
 
     def open_from_terminal(self, what):
         wnd = BloombergTerminalWindow()
-        wnd.show()
+        wnd.showMaximized()
         self.child_windows.append(wnd)
         if what == "screener":
             wnd.open_screener()
@@ -3424,5 +3527,5 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     pg.setConfigOptions(antialias=True, foreground="#d7deea", background="#0b111c")
     window = StartupHubWindow()
-    window.show()
+    window.showMaximized()
     sys.exit(app.exec_())
