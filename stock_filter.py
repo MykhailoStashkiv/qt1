@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import (
     QTabWidget,
     QTextBrowser,
     QScrollArea,
+    QSizePolicy,
     QToolTip,
     QVBoxLayout,
     QWidget,
@@ -647,7 +648,10 @@ class MarketDataMixin:
 
         buy_points = []
         sell_points = []
-        for i in range(80, len(df)):
+        # Performance note:
+        # scanning each bar with full indicator stack is expensive for UI thread.
+        # Use sampling so charts stay responsive on refresh.
+        for i in range(80, len(df), 3):
             chunk = df.iloc[: i + 1]
             ls = self.line_signal(chunk)
             price = chunk["Close"].iloc[-1]
@@ -746,15 +750,14 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
 
         ax_vol = self.chart_widget.addPlot(row=1, col=0); ax_vol.showGrid(x=True, y=True, alpha=0.15)
         vol_colors = ["#00d1b2" if c >= o else "#ff4d5a" for c, o in zip(df["Close"], df["Open"])]
-        for i, v in enumerate(vol):
-            ax_vol.addItem(pg.BarGraphItem(x=[i], height=[float(v)], width=0.7, brush=vol_colors[i]))
+        ax_vol.addItem(pg.BarGraphItem(x=x, height=vol.astype(float).to_numpy(), width=0.7, brushes=vol_colors))
 
         macd, sig, hist = self.compute_macd(df)
         ax_macd = self.chart_widget.addPlot(row=2, col=0); ax_macd.showGrid(x=True, y=True, alpha=0.15)
         ax_macd.plot(x, macd, pen=pg.mkPen("#00b8ff", width=1.1))
         ax_macd.plot(x, sig, pen=pg.mkPen("#ff8a00", width=1.1))
-        for i, h in enumerate(hist):
-            ax_macd.addItem(pg.BarGraphItem(x=[i], height=[float(h)], width=0.6, brush="#00d1b2" if h >= 0 else "#ff4d5a"))
+        hist_colors = ["#00d1b2" if h >= 0 else "#ff4d5a" for h in hist]
+        ax_macd.addItem(pg.BarGraphItem(x=x, height=hist.astype(float).to_numpy(), width=0.6, brushes=hist_colors))
 
         rsi = self.compute_rsi(df)
         ax_rsi = self.chart_widget.addPlot(row=3, col=0); ax_rsi.showGrid(x=True, y=True, alpha=0.15)
@@ -979,6 +982,7 @@ class StockDetailsWindow(QMainWindow, MarketDataMixin):
 
     def open_financial_statements(self):
         wnd = FinancialStatementsWindow(self, self.ticker)
+        wnd.setWindowState(wnd.windowState() | Qt.WindowMaximized)
         wnd.exec_()
 
 
@@ -1868,7 +1872,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         self.realtime_timer = QTimer(self)
         self.realtime_timer.timeout.connect(lambda: self.refresh_data(force_refresh=True))
-        self.realtime_timer.start(30000)
+        self.realtime_timer.start(120000)
         self.ticker_tape_timer = QTimer(self)
         self.ticker_tape_timer.timeout.connect(self.update_ticker_tape)
         self.ticker_tape_timer.start(40000)
@@ -1902,6 +1906,8 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         left = QWidget(); ll = QVBoxLayout(left)
         self.header = QLabel("Terminal")
         self.ticker_tape = QLabel("Loading ticker tape...")
+        self.ticker_tape.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.ticker_tape.setMinimumWidth(0)
         ll.addWidget(self.header)
         ll.addWidget(self.ticker_tape)
 
@@ -2085,7 +2091,6 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             self.chart_widget.setUpdatesEnabled(True)
         self.update_main_profile()
         self.update_order_book_main()
-        self.update_ticker_tape()
 
         signal, details = self.compute_signal(df)
         price = df["Close"].iloc[-1]
@@ -2165,8 +2170,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
 
         ax_vol = self.chart_widget.addPlot(row=1, col=0); ax_vol.showGrid(x=True, y=True, alpha=0.15)
         vol_colors = ["#00d1b2" if c >= o else "#ff4d5a" for c, o in zip(df["Close"], df["Open"])]
-        for i, v in enumerate(vol):
-            ax_vol.addItem(pg.BarGraphItem(x=[i], height=[float(v)], width=0.7, brush=vol_colors[i]))
+        ax_vol.addItem(pg.BarGraphItem(x=x, height=vol.astype(float).to_numpy(), width=0.7, brushes=vol_colors))
 
         row = 2
         if self.indicator_state["MACD"]:
@@ -2174,8 +2178,8 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             ax_macd = self.chart_widget.addPlot(row=row, col=0); ax_macd.showGrid(x=True, y=True, alpha=0.15)
             ax_macd.plot(x, macd, pen=pg.mkPen("#00b8ff", width=1.1))
             ax_macd.plot(x, sig, pen=pg.mkPen("#ff8a00", width=1.1))
-            for i, h in enumerate(hist):
-                ax_macd.addItem(pg.BarGraphItem(x=[i], height=[float(h)], width=0.6, brush="#00d1b2" if h >= 0 else "#ff4d5a"))
+            hist_colors = ["#00d1b2" if h >= 0 else "#ff4d5a" for h in hist]
+            ax_macd.addItem(pg.BarGraphItem(x=x, height=hist.astype(float).to_numpy(), width=0.6, brushes=hist_colors))
             row += 1
 
         if self.indicator_state["RSI"]:
@@ -3457,6 +3461,8 @@ class StartupHubWindow(QMainWindow):
         layout = QVBoxLayout(root)
         self.title = QLabel("MARKET TERMINAL LAUNCHPAD")
         self.tape = QLabel("Loading prices...")
+        self.tape.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.tape.setMinimumWidth(0)
         self.title.setAlignment(Qt.AlignCenter)
         self.tape.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.title)
