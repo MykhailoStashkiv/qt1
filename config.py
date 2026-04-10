@@ -14,6 +14,7 @@ class Config:
         self.rv_trend = ''
         self.top_line_slider = 0
         self.bottom_line_slider = 0
+        self.watchlist_tickers = []
         self.load()
 
     def load(self):
@@ -30,6 +31,7 @@ class Config:
                 self.rv_trend = file.readline().strip()
                 self.top_line_slider = int(file.readline().strip() or 0)
                 self.bottom_line_slider = int(file.readline().strip() or 0)
+                self.watchlist_tickers = json.loads(file.readline() or '[]')
         except (FileNotFoundError, json.JSONDecodeError, ValueError):
             self.update()
 
@@ -46,6 +48,7 @@ class Config:
             file.write(self.rv_trend + '\n')
             file.write(str(self.top_line_slider) + '\n')
             file.write(str(self.bottom_line_slider) + '\n')
+            file.write(json.dumps(self.watchlist_tickers) + '\n')
 
 
 if __name__ == '__main__':

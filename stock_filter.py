@@ -15,10 +15,13 @@ import yfinance
 from PyQt5.QtCore import Qt, QTimer, QObject, QThread, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QColor, QPainter, QPicture, QFont
 from PyQt5.QtWidgets import (
+    QAbstractItemView,
+    QAction,
     QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
+    QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
@@ -26,10 +29,13 @@ from PyQt5.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
+    QPlainTextEdit,
     QSpinBox,
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QSlider,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -52,6 +58,7 @@ DEFAULT_UNIVERSE = [
 OPENAI_KEY_FILE = os.path.join(CFG_FOLDER, "openai_api_key.txt")
 BACKTEST_DB_FILE = os.path.join(CFG_FOLDER, "optimized_backtests.json")
 BACKTEST_RESULTS_DIR = os.path.join(CFG_FOLDER, "backtests")
+STRATEGIES_FILE = os.path.join(CFG_FOLDER, "strategies.json")
 
 
 def ensure_openai_key_file():
@@ -658,6 +665,334 @@ class MarketDataMixin:
         return buy_points, sell_points
 
 
+# ---------------------------------------------------------------------------
+# Strategy persistence layer (no SQL — plain JSON file)
+# ---------------------------------------------------------------------------
+
+class StrategyManager:
+    """Static helpers to create/load/save/delete user-defined strategies."""
+
+    @staticmethod
+    def load_all() -> dict:
+        try:
+            with open(STRATEGIES_FILE, "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:
+            return {}
+
+    @staticmethod
+    def save_all(strategies: dict) -> None:
+        try:
+            os.makedirs(CFG_FOLDER, exist_ok=True)
+            with open(STRATEGIES_FILE, "w", encoding="utf-8") as fh:
+                json.dump(strategies, fh, indent=2)
+        except Exception:
+            pass
+
+    @staticmethod
+    def get(name: str) -> dict:
+        return StrategyManager.load_all().get(name)
+
+    @staticmethod
+    def create(name: str, description: str, indicator_params: dict,
+               entry_conditions: dict, exit_conditions: dict) -> dict:
+        strategies = StrategyManager.load_all()
+        s = {
+            "name": name,
+            "description": description,
+            "indicator_params": indicator_params,
+            "entry_conditions": entry_conditions,
+            "exit_conditions": exit_conditions,
+            "created_at": datetime.now().isoformat(),
+        }
+        strategies[name] = s
+        StrategyManager.save_all(strategies)
+        return s
+
+    @staticmethod
+    def delete(name: str) -> bool:
+        strategies = StrategyManager.load_all()
+        if name in strategies:
+            del strategies[name]
+            StrategyManager.save_all(strategies)
+            return True
+        return False
+
+    @staticmethod
+    def list_names() -> list:
+        return sorted(StrategyManager.load_all().keys())
+
+
+# ---------------------------------------------------------------------------
+# Strategy editor dialog
+# ---------------------------------------------------------------------------
+
+_BLOOMBERG_DARK = """
+    QWidget { background:#0b0f14; color:#d7deea; font-family:'Segoe UI',sans-serif; font-size:13px; }
+    QLineEdit,QSpinBox,QDoubleSpinBox,QComboBox,QPlainTextEdit {
+        background:#101822; border:1px solid #1e3050; color:#d7deea; padding:4px; border-radius:3px; }
+    QPushButton {
+        background:#132135; border:1px solid #1e3050; color:#f6a500; padding:5px 14px;
+        border-radius:3px; font-weight:bold; }
+    QPushButton:hover { background:#1a2e48; }
+    QLabel { color:#8899aa; }
+    QTableWidget { background:#101822; gridline-color:#1e3050; color:#d7deea; }
+    QHeaderView::section { background:#0b0f14; color:#f6a500; padding:4px; border:1px solid #1e3050; }
+    QTextBrowser,QTextEdit { background:#101822; border:1px solid #1e3050; color:#d7deea; }
+    QScrollBar:vertical { background:#0b0f14; width:8px; }
+    QScrollBar::handle:vertical { background:#1e3050; border-radius:4px; }
+    QDockWidget { titlebar-close-icon: none; color:#f6a500; }
+    QDockWidget::title { background:#0b1520; padding:4px; color:#f6a500; font-weight:bold; }
+    QSlider::groove:horizontal { background:#1e3050; height:4px; border-radius:2px; }
+    QSlider::handle:horizontal { background:#f6a500; width:12px; height:12px;
+        margin:-4px 0; border-radius:6px; }
+"""
+
+
+class StrategyEditorDialog(QDialog):
+    """Create or edit a named trading strategy (saved to strategies.json)."""
+
+    def __init__(self, parent, strategy: dict = None):
+        super().__init__(parent)
+        self._existing = strategy
+        self.setWindowTitle("Strategy Editor")
+        self.resize(500, 560)
+        self._build_ui()
+        self.setStyleSheet(_BLOOMBERG_DARK)
+        if strategy:
+            self._populate(strategy)
+
+    def _build_ui(self):
+        main = QVBoxLayout(self)
+        form = QFormLayout()
+
+        self.name_edit = QLineEdit()
+        self.desc_edit = QPlainTextEdit(); self.desc_edit.setMaximumHeight(60)
+        form.addRow("Name", self.name_edit)
+        form.addRow("Description", self.desc_edit)
+
+        # Indicator params
+        self.rsi_period = QSpinBox(); self.rsi_period.setRange(2, 50); self.rsi_period.setValue(14)
+        self.rsi_ob = QSpinBox(); self.rsi_ob.setRange(50, 95); self.rsi_ob.setValue(70)
+        self.rsi_os = QSpinBox(); self.rsi_os.setRange(5, 50); self.rsi_os.setValue(30)
+        self.macd_fast = QSpinBox(); self.macd_fast.setRange(2, 30); self.macd_fast.setValue(12)
+        self.macd_slow = QSpinBox(); self.macd_slow.setRange(5, 60); self.macd_slow.setValue(26)
+        self.macd_sig = QSpinBox(); self.macd_sig.setRange(2, 20); self.macd_sig.setValue(9)
+        self.ema_fast = QSpinBox(); self.ema_fast.setRange(2, 50); self.ema_fast.setValue(20)
+        self.ema_slow = QSpinBox(); self.ema_slow.setRange(5, 200); self.ema_slow.setValue(50)
+        self.stoch_k = QSpinBox(); self.stoch_k.setRange(2, 30); self.stoch_k.setValue(14)
+        self.adx_period = QSpinBox(); self.adx_period.setRange(2, 30); self.adx_period.setValue(14)
+
+        for label, widget in [
+            ("RSI Period", self.rsi_period), ("RSI Overbought", self.rsi_ob),
+            ("RSI Oversold", self.rsi_os), ("MACD Fast", self.macd_fast),
+            ("MACD Slow", self.macd_slow), ("MACD Signal", self.macd_sig),
+            ("EMA Fast", self.ema_fast), ("EMA Slow", self.ema_slow),
+            ("Stochastic K", self.stoch_k), ("ADX Period", self.adx_period),
+        ]:
+            form.addRow(label, widget)
+
+        # Entry/exit conditions
+        self.min_buy_votes = QSpinBox(); self.min_buy_votes.setRange(1, 10); self.min_buy_votes.setValue(3)
+        self.min_sell_votes = QSpinBox(); self.min_sell_votes.setRange(1, 10); self.min_sell_votes.setValue(3)
+        self.req_signal = QComboBox(); self.req_signal.addItems(["Any", "BUY", "SELL", "NEUTRAL"])
+        form.addRow("Min Buy Votes", self.min_buy_votes)
+        form.addRow("Min Sell Votes", self.min_sell_votes)
+        form.addRow("Required Signal", self.req_signal)
+
+        main.addLayout(form)
+
+        btns = QHBoxLayout()
+        save_btn = QPushButton("Save Strategy"); save_btn.clicked.connect(self._save)
+        cancel_btn = QPushButton("Cancel"); cancel_btn.clicked.connect(self.reject)
+        btns.addWidget(save_btn); btns.addWidget(cancel_btn)
+        main.addLayout(btns)
+
+    def _populate(self, s: dict):
+        self.name_edit.setText(s.get("name", ""))
+        self.desc_edit.setPlainText(s.get("description", ""))
+        p = s.get("indicator_params", {})
+        self.rsi_period.setValue(p.get("rsi_period", 14))
+        self.rsi_ob.setValue(p.get("rsi_overbought", 70))
+        self.rsi_os.setValue(p.get("rsi_oversold", 30))
+        self.macd_fast.setValue(p.get("macd_fast", 12))
+        self.macd_slow.setValue(p.get("macd_slow", 26))
+        self.macd_sig.setValue(p.get("macd_signal", 9))
+        self.ema_fast.setValue(p.get("ema_fast", 20))
+        self.ema_slow.setValue(p.get("ema_slow", 50))
+        self.stoch_k.setValue(p.get("stoch_k", 14))
+        self.adx_period.setValue(p.get("adx_period", 14))
+        ec = s.get("entry_conditions", {})
+        xc = s.get("exit_conditions", {})
+        self.min_buy_votes.setValue(ec.get("min_buy_votes", 3))
+        self.min_sell_votes.setValue(xc.get("min_sell_votes", 3))
+        req = ec.get("required_signal", "Any")
+        idx = self.req_signal.findText(req)
+        if idx >= 0:
+            self.req_signal.setCurrentIndex(idx)
+
+    def get_strategy_dict(self) -> dict:
+        return {
+            "name": self.name_edit.text().strip(),
+            "description": self.desc_edit.toPlainText().strip(),
+            "indicator_params": {
+                "rsi_period": self.rsi_period.value(),
+                "rsi_overbought": self.rsi_ob.value(),
+                "rsi_oversold": self.rsi_os.value(),
+                "macd_fast": self.macd_fast.value(),
+                "macd_slow": self.macd_slow.value(),
+                "macd_signal": self.macd_sig.value(),
+                "ema_fast": self.ema_fast.value(),
+                "ema_slow": self.ema_slow.value(),
+                "stoch_k": self.stoch_k.value(),
+                "adx_period": self.adx_period.value(),
+            },
+            "entry_conditions": {
+                "min_buy_votes": self.min_buy_votes.value(),
+                "required_signal": self.req_signal.currentText(),
+            },
+            "exit_conditions": {
+                "min_sell_votes": self.min_sell_votes.value(),
+            },
+        }
+
+    def _save(self):
+        s = self.get_strategy_dict()
+        if not s["name"]:
+            QMessageBox.warning(self, "Validation", "Strategy name cannot be empty.")
+            return
+        StrategyManager.create(
+            s["name"], s["description"], s["indicator_params"],
+            s["entry_conditions"], s["exit_conditions"],
+        )
+        self.accept()
+
+
+# ---------------------------------------------------------------------------
+# Watchlist widget (used as a QDockWidget inside BloombergTerminalWindow)
+# ---------------------------------------------------------------------------
+
+class WatchlistWidget(QWidget):
+    ticker_selected = pyqtSignal(str)
+
+    def __init__(self, parent_window):
+        super().__init__()
+        self._parent = parent_window
+        self._tickers: list = list(parent_window.config.watchlist_tickers)
+        self._price_data: dict = {}
+        self._build_ui()
+        self.setStyleSheet(_BLOOMBERG_DARK)
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._update_prices)
+        self._timer.start(30000)
+        QTimer.singleShot(0, self._update_prices)
+
+    # ------------------------------------------------------------------
+    def _build_ui(self):
+        vl = QVBoxLayout(self)
+        vl.setContentsMargins(4, 4, 4, 4)
+
+        # Add ticker bar
+        top = QHBoxLayout()
+        self._add_edit = QLineEdit(); self._add_edit.setPlaceholderText("Add ticker…")
+        self._add_edit.returnPressed.connect(self._add_ticker)
+        add_btn = QPushButton("Add"); add_btn.clicked.connect(self._add_ticker)
+        top.addWidget(self._add_edit, 1); top.addWidget(add_btn)
+        vl.addLayout(top)
+
+        # Table
+        self._table = QTableWidget(0, 5)
+        self._table.setHorizontalHeaderLabels(["Symbol", "Price", "Chg%", "Volume", "Market Cap"])
+        self._table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self._table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self._table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self._table.setAlternatingRowColors(True)
+        self._table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._table.customContextMenuRequested.connect(self._context_menu)
+        self._table.cellClicked.connect(self._on_click)
+        vl.addWidget(self._table)
+
+    # ------------------------------------------------------------------
+    def _save(self):
+        self._parent.config.watchlist_tickers = list(self._tickers)
+        self._parent.config.update()
+
+    def _add_ticker(self):
+        sym = self._add_edit.text().strip().upper()
+        if not sym or sym in self._tickers:
+            return
+        self._tickers.append(sym)
+        self._save()
+        self._add_edit.clear()
+        QTimer.singleShot(0, self._update_prices)
+
+    def _remove_ticker(self, sym: str):
+        if sym in self._tickers:
+            self._tickers.remove(sym)
+            self._save()
+            self._refresh_table()
+
+    # ------------------------------------------------------------------
+    def _update_prices(self):
+        for sym in list(self._tickers):
+            try:
+                info = self._parent.fetch_ticker_info(sym)
+                price = info.get("regularMarketPrice") or info.get("currentPrice") or 0.0
+                prev = info.get("regularMarketPreviousClose") or info.get("previousClose") or price
+                vol = info.get("regularMarketVolume") or info.get("volume") or 0
+                mcap = info.get("marketCap") or 0
+                chg_pct = ((price - prev) / prev * 100) if prev else 0.0
+                self._price_data[sym] = {"price": price, "chg_pct": chg_pct,
+                                         "volume": vol, "mcap": mcap}
+            except Exception:
+                pass
+        self._refresh_table()
+
+    def _refresh_table(self):
+        self._table.setRowCount(len(self._tickers))
+        for row, sym in enumerate(self._tickers):
+            d = self._price_data.get(sym, {})
+            price = d.get("price", 0.0)
+            chg = d.get("chg_pct", 0.0)
+            vol = d.get("volume", 0)
+            mcap = d.get("mcap", 0)
+
+            def _item(txt, color=None):
+                it = QTableWidgetItem(str(txt))
+                it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                if color:
+                    it.setForeground(QColor(color))
+                return it
+
+            self._table.setItem(row, 0, QTableWidgetItem(sym))
+            self._table.setItem(row, 1, _item(f"{price:.2f}" if price else "—"))
+            chg_color = "#00d1b2" if chg >= 0 else "#ff4d5a"
+            self._table.setItem(row, 2, _item(f"{chg:+.2f}%" if price else "—", chg_color))
+            self._table.setItem(row, 3, _item(f"{vol:,}" if vol else "—"))
+            self._table.setItem(row, 4, _item(
+                f"{mcap/1e9:.1f}B" if mcap >= 1e9 else (f"{mcap/1e6:.0f}M" if mcap else "—")
+            ))
+
+    # ------------------------------------------------------------------
+    def _on_click(self, row: int, _col: int):
+        sym_item = self._table.item(row, 0)
+        if sym_item:
+            self.ticker_selected.emit(sym_item.text())
+
+    def _context_menu(self, pos):
+        row = self._table.rowAt(pos.y())
+        if row < 0:
+            return
+        sym = self._table.item(row, 0).text() if self._table.item(row, 0) else None
+        if not sym:
+            return
+        menu = QMenu(self)
+        menu.addAction(f"Remove {sym}", lambda: self._remove_ticker(sym))
+        menu.addAction(f"Open Chart for {sym}", lambda: self.ticker_selected.emit(sym))
+        menu.exec_(self._table.viewport().mapToGlobal(pos))
+
+
 class StockDetailsWindow(QMainWindow, MarketDataMixin):
     def __init__(self, parent, ticker, period="1y", interval="1d"):
         super().__init__(parent)
@@ -1018,6 +1353,8 @@ class BacktestWindow(QDialog, MarketDataMixin):
         self.run_btn.clicked.connect(self.run_backtest)
         self.run_universe_btn = QPushButton("Run backtest for universe")
         self.run_universe_btn.clicked.connect(self.run_backtest_universe)
+        self.load_strategy_btn = QPushButton("Load Strategy")
+        self.load_strategy_btn.clicked.connect(self._load_strategy_for_backtest)
 
         widgets = [
             ("Ticker", self.ticker_edit), ("Universe", self.universe_combo), ("Limit", self.limit_spin), ("Period", self.period_combo), ("Interval", self.interval_combo),
@@ -1029,6 +1366,7 @@ class BacktestWindow(QDialog, MarketDataMixin):
             top.addWidget(widget)
         top.addWidget(self.run_btn)
         top.addWidget(self.run_universe_btn)
+        top.addWidget(self.load_strategy_btn)
         top.addStretch(1)
         layout.addLayout(top)
 
@@ -1366,6 +1704,32 @@ class MetricsTrendsWindow(QDialog):
         if plotted == 0:
             ax.setTitle("No competitor metric data")
 
+    def _load_strategy_for_backtest(self):
+        names = StrategyManager.list_names()
+        if not names:
+            QMessageBox.information(self, "Strategies", "No saved strategies found.")
+            return
+        dlg = QDialog(self); dlg.setWindowTitle("Load Strategy"); dlg.setStyleSheet(_BLOOMBERG_DARK)
+        vl = QVBoxLayout(dlg)
+        combo = QComboBox(); combo.addItems(names)
+        btn_ok = QPushButton("Load"); btn_ok.clicked.connect(dlg.accept)
+        btn_cancel = QPushButton("Cancel"); btn_cancel.clicked.connect(dlg.reject)
+        brow = QHBoxLayout(); brow.addWidget(btn_ok); brow.addWidget(btn_cancel)
+        vl.addWidget(QLabel("Select strategy:")); vl.addWidget(combo); vl.addLayout(brow)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        s = StrategyManager.get(combo.currentText())
+        if not s:
+            return
+        p = s.get("indicator_params", {})
+        ec = s.get("entry_conditions", {})
+        # Apply weight params from strategy to objective spinboxes
+        # Use entry_conditions min_buy_votes to scale weights
+        votes = ec.get("min_buy_votes", 3)
+        self.w_return.setValue(max(0.5, votes * 0.3))
+        self.w_sharpe.setValue(max(0.5, votes * 0.4))
+        self.log.append(f"Strategy loaded: {s['name']} | indicator_params: {p}")
+
 
 class ScreenerWindow(QDialog, MarketDataMixin):
     def __init__(self, parent):
@@ -1405,9 +1769,12 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         self.pause_btn = QPushButton("Pause"); self.pause_btn.clicked.connect(self.pause_scan)
         self.stop_btn = QPushButton("Stop"); self.stop_btn.clicked.connect(self.stop_scan)
         self.download_btn = QPushButton("Download scan file"); self.download_btn.clicked.connect(self.download_scan)
+        self.load_strategy_btn = QPushButton("Load Strategy"); self.load_strategy_btn.clicked.connect(self._load_strategy_dialog)
+        self.save_strategy_btn = QPushButton("Save Strategy"); self.save_strategy_btn.clicked.connect(self._save_strategy_dialog)
 
         for w in [QLabel("Universe"), self.db_combo, QLabel("Period"), self.period_combo, QLabel("Interval"), self.interval_combo,
-                  QLabel("Params"), self.param_mode_combo, self.start_btn, self.pause_btn, self.stop_btn, self.download_btn]:
+                  QLabel("Params"), self.param_mode_combo, self.start_btn, self.pause_btn, self.stop_btn, self.download_btn,
+                  self.load_strategy_btn, self.save_strategy_btn]:
             ctl.addWidget(w)
         ctl.addStretch(1)
         layout.addLayout(ctl)
@@ -1733,6 +2100,304 @@ class ScreenerWindow(QDialog, MarketDataMixin):
         pd.DataFrame(self.rows).to_csv(path, index=False)
         QMessageBox.information(self, "Saved", f"Saved to:\n{path}")
 
+    # ------------------------------------------------------------------
+    # Strategy helpers
+    # ------------------------------------------------------------------
+    def _load_strategy_dialog(self):
+        names = StrategyManager.list_names()
+        if not names:
+            QMessageBox.information(self, "Strategies", "No saved strategies found.\nUse 'Save Strategy' to create one.")
+            return
+        dlg = QDialog(self); dlg.setWindowTitle("Load Strategy"); dlg.setStyleSheet(_BLOOMBERG_DARK)
+        vl = QVBoxLayout(dlg)
+        combo = QComboBox(); combo.addItems(names)
+        btn_ok = QPushButton("Load"); btn_ok.clicked.connect(dlg.accept)
+        btn_cancel = QPushButton("Cancel"); btn_cancel.clicked.connect(dlg.reject)
+        brow = QHBoxLayout(); brow.addWidget(btn_ok); brow.addWidget(btn_cancel)
+        vl.addWidget(QLabel("Select strategy:")); vl.addWidget(combo); vl.addLayout(brow)
+        if dlg.exec_() != QDialog.Accepted:
+            return
+        s = StrategyManager.get(combo.currentText())
+        if not s:
+            return
+        p = s.get("indicator_params", {})
+        # Apply to param_mode_combo (switch to standard so our params are used)
+        self.param_mode_combo.setCurrentText("Standard params")
+        self._active_strategy_params = p
+        self.log.append(f"Strategy loaded: {s['name']} | params: {p}")
+
+    def _save_strategy_dialog(self):
+        dlg = StrategyEditorDialog(self)
+        dlg.exec_()
+
+
+# ---------------------------------------------------------------------------
+# Mix Analysis Scanner — combined technical + fundamental + analyst scoring
+# ---------------------------------------------------------------------------
+
+class MixScannerWindow(QDialog, MarketDataMixin):
+    """Scans stocks and ranks them by a combined tech/fundamental/analyst score."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent_window = parent
+        self.cache = parent.cache
+        self.setWindowTitle("Mix Analysis Scanner")
+        self.resize(1400, 760)
+        self.setSizeGripEnabled(True)
+        self.setMinimumSize(1000, 580)
+
+        self.universe: list = []
+        self.scan_index = 0
+        self.scan_active = False
+        self.scan_busy = False
+        self.rows: list = []
+        self.scan_timer = QTimer(self)
+        self.scan_timer.timeout.connect(self._scan_next)
+
+        self._build_ui()
+        self.setStyleSheet(_BLOOMBERG_DARK)
+
+    # ------------------------------------------------------------------
+    def _build_ui(self):
+        vl = QVBoxLayout(self)
+
+        # ---- top control bar ----
+        top = QHBoxLayout()
+        self.universe_combo = QComboBox()
+        self.universe_combo.addItems(["Top 200", "My list", "Nasdaq", "NYSE", "S&P 500", "Crypto", "Forex"])
+        self.period_combo = QComboBox()
+        self.period_combo.addItems(["1mo", "3mo", "6mo", "1y", "2y"])
+        self.period_combo.setCurrentText("1y")
+        self.interval_combo = QComboBox()
+        self.interval_combo.addItems(["1d", "1wk"])
+        self.interval_combo.setCurrentText("1d")
+        self.start_btn = QPushButton("Start"); self.start_btn.clicked.connect(self._start_scan)
+        self.stop_btn = QPushButton("Stop"); self.stop_btn.clicked.connect(self._stop_scan)
+        self.export_btn = QPushButton("Export CSV"); self.export_btn.clicked.connect(self._export)
+        for w in [QLabel("Universe"), self.universe_combo,
+                  QLabel("Period"), self.period_combo,
+                  QLabel("Interval"), self.interval_combo,
+                  self.start_btn, self.stop_btn, self.export_btn]:
+            top.addWidget(w)
+        top.addStretch(1)
+        vl.addLayout(top)
+
+        # ---- weight sliders ----
+        wrow = QHBoxLayout()
+        wrow.addWidget(QLabel("Tech weight:"))
+        self.slider_tech = QSlider(Qt.Horizontal); self.slider_tech.setRange(0, 100); self.slider_tech.setValue(40)
+        self.lbl_tech = QLabel("40"); self.slider_tech.valueChanged.connect(lambda v: self.lbl_tech.setText(str(v)))
+        wrow.addWidget(self.slider_tech); wrow.addWidget(self.lbl_tech)
+
+        wrow.addWidget(QLabel("  Fund weight:"))
+        self.slider_fund = QSlider(Qt.Horizontal); self.slider_fund.setRange(0, 100); self.slider_fund.setValue(30)
+        self.lbl_fund = QLabel("30"); self.slider_fund.valueChanged.connect(lambda v: self.lbl_fund.setText(str(v)))
+        wrow.addWidget(self.slider_fund); wrow.addWidget(self.lbl_fund)
+
+        wrow.addWidget(QLabel("  Analyst weight:"))
+        self.slider_analyst = QSlider(Qt.Horizontal); self.slider_analyst.setRange(0, 100); self.slider_analyst.setValue(30)
+        self.lbl_analyst = QLabel("30"); self.slider_analyst.valueChanged.connect(lambda v: self.lbl_analyst.setText(str(v)))
+        wrow.addWidget(self.slider_analyst); wrow.addWidget(self.lbl_analyst)
+
+        wrow.addWidget(QLabel("  Min Mix Score:"))
+        self.min_score_spin = QSpinBox(); self.min_score_spin.setRange(0, 100); self.min_score_spin.setValue(0)
+        wrow.addWidget(self.min_score_spin)
+        wrow.addStretch(1)
+        vl.addLayout(wrow)
+
+        # ---- results table ----
+        self.table = QTableWidget(0, 8)
+        self.table.setHorizontalHeaderLabels(
+            ["Symbol", "Price", "Tech Score", "Fund Score", "Analyst Score", "Mix Score", "Recommendation", "Upside%"]
+        )
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        vl.addWidget(self.table, 1)
+
+        # ---- log ----
+        self.log = QTextBrowser(); self.log.setMaximumHeight(110)
+        vl.addWidget(self.log)
+
+    # ------------------------------------------------------------------
+    # Score computation
+    # ------------------------------------------------------------------
+    def _compute_tech_score(self, df: pd.DataFrame) -> float:
+        if df is None or df.empty or len(df) < 30:
+            return 50.0
+        try:
+            votes = self.indicator_votes(df)
+            buy = sum(1 for v in votes.values() if "BUY" in str(v).upper())
+            sell = sum(1 for v in votes.values() if "SELL" in str(v).upper())
+            score = 50.0 + (buy - sell) * 10.0
+            return float(max(0.0, min(100.0, score)))
+        except Exception:
+            return 50.0
+
+    def _compute_fund_score(self, info: dict) -> float:
+        def _score_metric(val, thresholds, scores):
+            if val is None:
+                return 50.0
+            for t, s in zip(thresholds, scores):
+                if val <= t:
+                    return float(s)
+            return float(scores[-1])
+
+        try:
+            pe = info.get("trailingPE") or info.get("forwardPE")
+            roe = info.get("returnOnEquity")
+            margin = info.get("profitMargins") or info.get("netMargins")
+            de = info.get("debtToEquity")
+            if de is not None:
+                de = de / 100.0  # yfinance returns as %, normalize to ratio
+
+            pe_score = _score_metric(pe, [15, 25, 40], [100, 75, 50, 25])
+            roe_score = _score_metric(roe, [-0.01, 0.09, 0.19], [25, 50, 75, 100]) if roe is not None else 50.0
+            margin_score = _score_metric(margin, [-0.01, 0.04, 0.14], [25, 50, 75, 100]) if margin is not None else 50.0
+            de_score = _score_metric(de, [0.5, 1.5, 3.0], [100, 75, 50, 25]) if de is not None else 50.0
+
+            return pe_score * 0.3 + roe_score * 0.3 + margin_score * 0.2 + de_score * 0.2
+        except Exception:
+            return 50.0
+
+    def _compute_analyst_score(self, info: dict) -> float:
+        rec_map = {"strong_buy": 100, "buy": 75, "hold": 50, "sell": 25, "strong_sell": 0}
+        rec_key = str(info.get("recommendationKey", "")).lower().replace(" ", "_")
+        rec_score = float(rec_map.get(rec_key, 50))
+
+        target = info.get("targetMeanPrice")
+        price = info.get("regularMarketPrice") or info.get("currentPrice")
+        upside_score = 0.0
+        if target and price and price > 0:
+            upside_pct = (target - price) / price
+            upside_score = max(-50.0, min(50.0, upside_pct * 100.0))
+
+        return float(max(0.0, min(100.0, rec_score * 0.7 + (50.0 + upside_score) * 0.3)))
+
+    def _compute_mix_score(self, tech: float, fund: float, analyst: float) -> float:
+        wt = self.slider_tech.value()
+        wf = self.slider_fund.value()
+        wa = self.slider_analyst.value()
+        total = wt + wf + wa
+        if total == 0:
+            return 50.0
+        return (tech * wt + fund * wf + analyst * wa) / total
+
+    # ------------------------------------------------------------------
+    # Scan logic (mirrors ScreenerWindow.scan_next_sync pattern)
+    # ------------------------------------------------------------------
+    def _resolve_universe(self) -> list:
+        sel = self.universe_combo.currentText()
+        cfg = self.parent_window.config
+        if sel == "My list":
+            return list(cfg.favorite_company_list) or DEFAULT_UNIVERSE[:50]
+        if sel == "Crypto":
+            return ["BTC-USD", "ETH-USD", "BNB-USD", "SOL-USD", "ADA-USD",
+                    "XRP-USD", "DOGE-USD", "DOT-USD", "AVAX-USD", "MATIC-USD"]
+        if sel == "Forex":
+            return ["EURUSD=X", "GBPUSD=X", "USDJPY=X", "AUDUSD=X", "USDCAD=X"]
+        return DEFAULT_UNIVERSE
+
+    def _start_scan(self):
+        self.universe = self._resolve_universe()
+        self.scan_index = 0
+        self.rows = []
+        self.table.setRowCount(0)
+        self.scan_active = True
+        self.log.append(f"Mix scan started: {len(self.universe)} symbols")
+        self.scan_timer.start(400)
+
+    def _stop_scan(self):
+        self.scan_active = False
+        self.scan_timer.stop()
+        self.log.append(f"Scan stopped. Results: {len(self.rows)}")
+
+    def _scan_next(self):
+        if not self.scan_active or self.scan_busy:
+            return
+        if self.scan_index >= len(self.universe):
+            self._stop_scan()
+            return
+        ticker = self.universe[self.scan_index]
+        self.scan_index += 1
+        self.scan_busy = True
+        try:
+            self._scan_ticker(ticker)
+        except Exception as exc:
+            self.log.append(f"[ERR] {ticker}: {exc}")
+        finally:
+            self.scan_busy = False
+
+    def _scan_ticker(self, ticker: str):
+        period = self.period_combo.currentText()
+        interval = self.interval_combo.currentText()
+        df = self.fetch_market_data(ticker, period, interval)
+        tech_score = self._compute_tech_score(df)
+
+        info = self.parent_window.fetch_ticker_info(ticker)
+        fund_score = self._compute_fund_score(info)
+        analyst_score = self._compute_analyst_score(info)
+        mix_score = self._compute_mix_score(tech_score, fund_score, analyst_score)
+
+        if mix_score < self.min_score_spin.value():
+            return
+
+        price = info.get("regularMarketPrice") or info.get("currentPrice") or 0.0
+        target = info.get("targetMeanPrice")
+        upside = ((target - price) / price * 100) if (target and price and price > 0) else None
+        rec = info.get("recommendationKey", "n/a")
+
+        row = {
+            "Symbol": ticker,
+            "Price": round(price, 2),
+            "Tech Score": round(tech_score, 1),
+            "Fund Score": round(fund_score, 1),
+            "Analyst Score": round(analyst_score, 1),
+            "Mix Score": round(mix_score, 1),
+            "Recommendation": rec,
+            "Upside%": round(upside, 1) if upside is not None else None,
+        }
+        self.rows.append(row)
+        self.log.append(
+            f"{ticker:8s}  Tech={tech_score:.0f}  Fund={fund_score:.0f}  Analyst={analyst_score:.0f}  Mix={mix_score:.0f}  {rec}"
+        )
+        self._refresh_table()
+
+    def _refresh_table(self):
+        sorted_rows = sorted(self.rows, key=lambda r: r.get("Mix Score", 0), reverse=True)
+        self.table.setRowCount(len(sorted_rows))
+        for row_idx, row in enumerate(sorted_rows):
+            def _item(val, color=None):
+                s = str(val) if val is not None else "—"
+                it = QTableWidgetItem(s)
+                it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                if color:
+                    it.setForeground(QColor(color))
+                return it
+
+            mix = row.get("Mix Score", 50)
+            mix_color = "#00d1b2" if mix >= 70 else ("#f6a500" if mix >= 40 else "#ff4d5a")
+            self.table.setItem(row_idx, 0, QTableWidgetItem(row.get("Symbol", "")))
+            self.table.setItem(row_idx, 1, _item(row.get("Price")))
+            self.table.setItem(row_idx, 2, _item(row.get("Tech Score")))
+            self.table.setItem(row_idx, 3, _item(row.get("Fund Score")))
+            self.table.setItem(row_idx, 4, _item(row.get("Analyst Score")))
+            self.table.setItem(row_idx, 5, _item(row.get("Mix Score"), mix_color))
+            self.table.setItem(row_idx, 6, QTableWidgetItem(str(row.get("Recommendation", "—"))))
+            self.table.setItem(row_idx, 7, _item(row.get("Upside%")))
+
+    def _export(self):
+        if not self.rows:
+            QMessageBox.information(self, "No data", "Run scan first.")
+            return
+        default_path = os.path.join(CFG_FOLDER, f"mix_scan_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "Save results", default_path, "CSV (*.csv)")
+        if path:
+            pd.DataFrame(self.rows).to_csv(path, index=False)
+            QMessageBox.information(self, "Saved", f"Saved to:\n{path}")
+
 
 class AIChatDialog(QDialog):
     def __init__(self, parent, send_callback):
@@ -1793,6 +2458,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             "STOCH": True,
             "ATR": False,
             "ADX": False,
+            "FIBO": False,
         }
 
         ensure_openai_key_file()
@@ -1864,6 +2530,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             ("Open backtest lab", self.open_backtest),
             ("Open financial dashboard", self.open_financial_dashboard),
             ("Open financial statements", self.open_financial_statements),
+            ("Open Mix Scanner", self.open_mix_scanner),
         ]
         for title, callback in buttons:
             btn = QPushButton(title)
@@ -1877,6 +2544,7 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         right.setMinimumWidth(360)
 
         split.addWidget(left); split.addWidget(right); split.setSizes([1280, 390]); split.setStretchFactor(0, 5); split.setStretchFactor(1, 2); split.setChildrenCollapsible(False)
+        self._setup_watchlist_dock()
 
     def _setup_menu(self):
         tools_menu = self.menuBar().addMenu("Tools")
@@ -1888,6 +2556,13 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         dashboard_action.triggered.connect(self.open_financial_dashboard)
         statements_action = tools_menu.addAction("Financial Statements")
         statements_action.triggered.connect(self.open_financial_statements)
+        mix_action = tools_menu.addAction("Mix Scanner")
+        mix_action.triggered.connect(self.open_mix_scanner)
+        tools_menu.addSeparator()
+        watchlist_action = tools_menu.addAction("Toggle Watchlist Panel")
+        watchlist_action.triggered.connect(
+            lambda: self.watchlist_dock.setVisible(not self.watchlist_dock.isVisible())
+        )
 
     def _theme(self):
         self.setStyleSheet(
@@ -2044,6 +2719,8 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
             atr = self.compute_atr(df, period=14)
             ax_price.plot(x, close + atr, pen=pg.mkPen("#6ac4ff", width=0.9, style=Qt.DotLine))
             ax_price.plot(x, close - atr, pen=pg.mkPen("#6ac4ff", width=0.9, style=Qt.DotLine))
+        if self.indicator_state.get("FIBO"):
+            self._draw_fibonacci(ax_price, df, x)
 
         # line logic and signals
         top = high.tail(80).max(); bottom = low.tail(80).min(); mid = (top + bottom) / 2
@@ -2337,6 +3014,51 @@ class BloombergTerminalWindow(QMainWindow, MarketDataMixin):
         wnd = ScreenerWindow(self)
         wnd.show()
         self.child_windows.append(wnd)
+
+    def open_mix_scanner(self):
+        wnd = MixScannerWindow(self)
+        wnd.show()
+        self.child_windows.append(wnd)
+
+    # ------------------------------------------------------------------
+    # Watchlist dock
+    # ------------------------------------------------------------------
+    def _setup_watchlist_dock(self):
+        self.watchlist_widget = WatchlistWidget(self)
+        self.watchlist_dock = QDockWidget("Watchlist", self)
+        self.watchlist_dock.setWidget(self.watchlist_widget)
+        self.watchlist_dock.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea | Qt.BottomDockWidgetArea)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.watchlist_dock)
+        self.watchlist_widget.ticker_selected.connect(self.load_ticker_from_watchlist)
+
+    def load_ticker_from_watchlist(self, ticker: str):
+        self.ticker_edit.setText(ticker)
+        self.refresh_data(force_refresh=True)
+
+    # ------------------------------------------------------------------
+    # Fibonacci retracement
+    # ------------------------------------------------------------------
+    def _draw_fibonacci(self, ax_price, df, x):
+        LEVELS = [0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0]
+        COLORS = ["#00d1b2", "#4ac6ff", "#b4ff39", "#f6a500", "#f28bd3", "#c48bff", "#ff4d5a"]
+        swing_high = float(df["High"].max())
+        swing_low = float(df["Low"].min())
+        price_range = swing_high - swing_low
+        if price_range <= 0:
+            return
+        for lvl, color in zip(LEVELS, COLORS):
+            price = swing_low + price_range * (1.0 - lvl)
+            line = pg.InfiniteLine(
+                pos=price, angle=0,
+                pen=pg.mkPen(color, width=1.0, style=Qt.DashLine)
+            )
+            ax_price.addItem(line)
+            label = pg.TextItem(
+                text=f"{lvl * 100:.1f}%  {price:.2f}",
+                color=color, anchor=(0, 0.5)
+            )
+            label.setPos(float(x[-1]) * 0.98, price)
+            ax_price.addItem(label)
 
 
 class MetricChartCard(QWidget):
@@ -3361,7 +4083,10 @@ class StartupHubWindow(QMainWindow):
         self.open_backtest_btn.clicked.connect(lambda: self.open_from_terminal("backtest"))
         self.open_dashboard_btn = QPushButton("Open Financial Dashboard")
         self.open_dashboard_btn.clicked.connect(lambda: self.open_from_terminal("dashboard"))
-        for b in [self.open_terminal_btn, self.open_screener_btn, self.open_backtest_btn, self.open_dashboard_btn]:
+        self.open_mix_btn = QPushButton("Open Mix Scanner")
+        self.open_mix_btn.clicked.connect(lambda: self.open_from_terminal("mix_scanner"))
+        for b in [self.open_terminal_btn, self.open_screener_btn, self.open_backtest_btn,
+                  self.open_dashboard_btn, self.open_mix_btn]:
             btn_row.addWidget(b)
         layout.addLayout(btn_row)
 
@@ -3418,6 +4143,8 @@ class StartupHubWindow(QMainWindow):
             wnd.open_backtest()
         elif what == "dashboard":
             wnd.open_financial_dashboard()
+        elif what == "mix_scanner":
+            wnd.open_mix_scanner()
 
 
 if __name__ == "__main__":
